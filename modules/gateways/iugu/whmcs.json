@@ -1,0 +1,34 @@
+{
+  "schema": "1.5",
+  "type": "whmcs-gateways",
+  "name": "iugu",
+  "license": "proprietary",
+  "category": "payments",
+  "description": {
+    "name": "Iugu - Boleto Bancário",
+    "tagline": "Permite emitir boletos bancários, PIX no Boleto e Cartão de Crédito. Versão 1.5",
+    "long": "Você poderá fornecer pagamentos via Boleto de forma simples e rápida.",
+    "features": [
+      "Retorno Automático;",
+      "Boleto em PDF diretamente no email;",
+	  "PIX QrCode no boleto e Copia/Cola no checkout;",
+	  "Visualização do Boleto diretamente no WHMCS;",
+	  "Cartão de Crédito com parcelamento (sem recorrência);",
+      "Integração com Addon Notifica WHMCS;"
+    ]
+  },
+  "logo": {
+    "filename": "logo.png"
+  },
+  "support": {
+    "homepage": "https:\/\/iugu.com",
+    "docs_url": "https:\/\/edvan.com.br\/manual-iugu",
+	"learn_more": "http:\/\/edvan.com.br\/iugu"
+  },
+  "authors": [
+    {
+      "name": "Edvan.com.br",
+      "homepage": "https:\/\/edvan.com.br\/"
+    }
+  ]
+}

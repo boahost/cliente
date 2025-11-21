@@ -1,0 +1,19 @@
+User-agent: *
+Disallow: /cart.php?a=*
+Disallow: */cart.php?*
+Disallow: /licenca/whmcs
+Disallow: /cliente/pwreset.php
+Disallow: /cliente/clientarea.php
+Disallow: /login*
+Disallow: /register.php*
+Disallow: /password/ 
+Disallow: /submitticket.php *
+Disallow: /download*
+Disallow: /knowledgebase*
+Disallow: /tag/
+Disallow: /view/
+Disallow: /category/
+Disallow: *?page=*
+Disallow: *?view=*
+Disallow: /index.php?*
+Sitemap: https://www.boahost.com.br/sitemap

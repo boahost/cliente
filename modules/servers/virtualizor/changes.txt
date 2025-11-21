@@ -1,0 +1,8 @@
+[2.6.1][23-02-2022]
+- Updated module with csrf checking while user operation for start/stop/poweroff/restart vps
+- Handled multiple coming from stackpath in callback
+
+[2.6.0][20-01-2022]
+- Updated enduser ui to new theme
+- If user set bandiwdth as -1 then we will set it as zero
+- When user changes hostname from admin panel of whmcs it was not getting updated in virtualizor on change package

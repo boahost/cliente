@@ -1,0 +1,38 @@
+<?php
+$GLOBALS['tr_iugu_1']='N&atilde;o aceitamos pagamentos com valor maior ou igual à';
+$GLOBALS['tr_iugu_2']='atrav&eacute;s desta forma de pagamento. Por gentileza selecione outra forma de pagamento.';
+$GLOBALS['tr_iugu_3']='Valor da fatura:';
+$GLOBALS['tr_iugu_4']='Taxas de cobrança:';
+$GLOBALS['tr_iugu_5']='Valor a pagar:';
+$GLOBALS['tr_iugu_6']='Boleto Impresso - ID: ';
+$GLOBALS['tr_iugu_7']='*** Falha Processamento ***';
+$GLOBALS['tr_iugu_8']='</br>Prezado cliente, seu boleto n&atilde;o pode ser gerado porque os dados acima est&atilde;o inv&aacute;lidos</b>, por favor atualize seu cadastro, <b><a href="'.$params['systemurl'].'/autologin.php?tipo=direto&cod=3&email='.$params['clientdetails']['email'].'&idcliente='.$params['clientdetails']['userid'].'&token='.$GLOBALS['chave_seguranca'].'">clique aqui</a></b> ou entre em contato com nosso suporte.';
+$GLOBALS['tr_iugu_9']='Prezado cliente, sua fatura está vencida favor entrar em contato com nosso suporte.';
+$GLOBALS['tr_iugu_10']='Erro:';
+$GLOBALS['tr_iugu_11']='</br></br>Linha digit&aacute;vel do boleto:</br>';
+$GLOBALS['tr_iugu_12']=''.$params['companyname'].' - Fatura #'.$params['invoiceid'].' ';
+$GLOBALS['tr_iugu_13']='SandBox Ativa!';
+$GLOBALS['tr_iugu_14']='Debug Ativo (Apenas Admin)!';
+$GLOBALS['tr_iugu_15']='Visualizar Boleto';
+$GLOBALS['tr_iugu_16']='Vencimento Boleto:';
+$GLOBALS['tr_iugu_17']='Linha digit&aacute;vel do boleto:';
+$GLOBALS['tr_iugu_18']='Link Direto Boleto:';
+$GLOBALS['tr_iugu_19']='Visualizar Boleto';
+$GLOBALS['tr_iugu_20']='Taxas Boleto:';
+$GLOBALS['tr_iugu_21']='Valor a Pagar: R$';
+$GLOBALS['tr_iugu_22']='Ops, informe o CPF/CNPJ no seu cadastro.';
+$GLOBALS['tr_iugu_23']='API BoletoBancario.com Indisponível!';
+$GLOBALS['tr_iugu_24']='Juros Diários';
+$GLOBALS['tr_iugu_25']='Multa';
+$GLOBALS['tr_iugu_26']='dia(s) de atraso';
+$GLOBALS['tr_iugu_27']='Tarifas/Multa';
+$GLOBALS['tr_iugu_28']='Desconto Antecipado';
+$GLOBALS['tr_iugu_29']='Multa + Juros por Atraso';
+$GLOBALS['tr_iugu_30']='N&atilde;o aceitamos pagamentos com valor menor ou igual à';
+$GLOBALS['tr_iugu_31']='atrav&eacute;s desta forma de pagamento. Por gentileza selecione outra forma de pagamento.';
+$GLOBALS['tr_iugu_29']='Multa + Juros por Atraso';
+$GLOBALS['tr_iugu_30']='</br></br> N&atilde;o aceitamos pagamentos com valor menor ou igual à';
+$GLOBALS['tr_iugu_31']='atrav&eacute;s desta forma de pagamento. Por gentileza selecione outra forma de pagamento.';
+$GLOBALS['tr_iugu_32']='Pagar via PIX ou Cartão de Crédito';
+$GLOBALS['tr_iugu_33']='Clique Aqui';
+?>
