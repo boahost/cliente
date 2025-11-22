@@ -1,0 +1,24 @@
+<?php
+/**
+ * Hook de DEBUG - Descobre qual template de e-mail está sendo enviado
+ * REMOVER após descobrir o nome do template correto!
+ */
+
+if (!defined("WHMCS")) {
+    die("This file cannot be accessed directly");
+}
+
+add_hook('EmailPreSend', 999, function($vars) {
+    // Log TODOS os e-mails para debug
+    $debugInfo = [
+        'messagename' => $vars['messagename'] ?? 'N/A',
+        'relid' => $vars['relid'] ?? 'N/A',
+        'subject' => $vars['subject'] ?? 'N/A',
+        'to' => is_array($vars) ? json_encode(array_keys($vars)) : 'N/A'
+    ];
+    
+    logActivity("🔍 DEBUG EMAIL: Template='{$debugInfo['messagename']}' | RelID={$debugInfo['relid']} | Subject: {$debugInfo['subject']}");
+    
+    return $vars;
+});
+

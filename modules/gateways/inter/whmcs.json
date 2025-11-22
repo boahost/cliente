@@ -1,0 +1,18 @@
+{
+  "schema": "1.0",
+  "type": "whmcs-gateways",
+  "name": "inter",
+  "license": "proprietary",
+  "category": "payments",
+  "description": {
+    "name": "Banco Inter",
+    "tagline": "Gateway de pagamento do Banco Inter - Suporta Boleto, PIX e Cartão de Crédito"
+  },
+  "authors": [
+    {
+      "name": "Custom Development",
+      "homepage": ""
+    }
+  ]
+}
+

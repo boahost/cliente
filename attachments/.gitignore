@@ -1,0 +1,21 @@
+# Ignorar todos os arquivos nos subdiretórios
+client_files/*
+downloads/*
+email_attachments/*
+email_images/*
+email_template_attachments/*
+kb_images/*
+pm_files/*
+ticket_attachments/*
+boletos/*
+
+# Exceto os arquivos index.php de segurança
+!*/index.php
+
+# Ignorar PDFs temporários de boletos
+boleto_fatura_*.pdf
+
+# Manter arquivos de estrutura da raiz
+!.htaccess
+!.gitignore
+

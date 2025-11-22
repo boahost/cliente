@@ -1,0 +1,28 @@
+version: '3.8'
+
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: whmcs-web
+    ports:
+      - "8080:80"
+    volumes:
+      - .:/var/www/html
+      - ./templates_c:/var/www/html/templates_c
+    environment:
+      - APACHE_DOCUMENT_ROOT=/var/www/html
+      # Configurações de SMTP para envio de e-mails
+      # Descomente e configure com suas credenciais:
+      # - SMTP_HOST=smtp.gmail.com
+      # - SMTP_PORT=587
+      # - SMTP_USER=seuemail@gmail.com
+      # - SMTP_PASSWORD=suasenha
+      # - SMTP_FROM=noreply@boahost.net
+      # - SMTP_AUTH=on
+      # - SMTP_TLS=on
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
