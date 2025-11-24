@@ -66,16 +66,29 @@ class InterOAuth {
         
         $ch = curl_init();
         curl_setopt($ch, CURLOPT_URL, $url);
-        curl_setopt($ch, CURLOPT_POST, true);
+        curl_setopt($ch, CURLOPT_POST, 1);
         curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($data));
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
-        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
         
-        // Se certificados foram fornecidos, usar autenticação mútua
-        if ($this->certificadoPath && $this->chavePath && file_exists($this->certificadoPath) && file_exists($this->chavePath)) {
-            curl_setopt($ch, CURLOPT_SSLCERT, $this->certificadoPath);
-            curl_setopt($ch, CURLOPT_SSLKEY, $this->chavePath);
+        // Usar APENAS o nome do arquivo relativo ao ROOTDIR
+        if ($this->certificadoPath && $this->chavePath) {
+            // Se começar com ROOTDIR, remover e usar caminho relativo
+            $certPath = $this->certificadoPath;
+            $keyPath = $this->chavePath;
+            
+            if (defined('ROOTDIR')) {
+                $certPath = str_replace(ROOTDIR . '/', '', $certPath);
+                $keyPath = str_replace(ROOTDIR . '/', '', $keyPath);
+            }
+            
+            // Se ainda tem barra, usar apenas nome do arquivo
+            if (strpos($certPath, '/') !== false) {
+                $certPath = basename($certPath);
+                $keyPath = basename($keyPath);
+            }
+            
+            curl_setopt($ch, CURLOPT_SSLCERT, $certPath);
+            curl_setopt($ch, CURLOPT_SSLKEY, $keyPath);
         }
         
         curl_setopt($ch, CURLOPT_HTTPHEADER, [
@@ -84,27 +97,38 @@ class InterOAuth {
         
         $response = curl_exec($ch);
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $error = curl_error($ch);
+        $curlError = curl_error($ch);
+        $curlErrno = curl_errno($ch);
         curl_close($ch);
         
         // Log detalhado SEMPRE
         if (function_exists('logModuleCall')) {
             logModuleCall('inter', 'getToken_debug', $url, [
                 'data' => $data,
-                'curl_error' => $error,
+                'curl_error' => $curlError,
+                'curl_errno' => $curlErrno,
                 'http_code' => $httpCode,
-                'response_length' => strlen($response),
-                'response_preview' => substr($response, 0, 200)
-            ], $response, ['http_code' => $httpCode, 'has_error' => !empty($error)]);
+                'response_length' => strlen($response ?? ''),
+                'response_preview' => substr($response ?? '', 0, 200),
+                'ssl_cert' => $this->certificadoPath,
+                'ssl_key' => $this->chavePath
+            ], $response, ['http_code' => $httpCode, 'has_error' => !empty($curlError)]);
         }
         
-        if ($error) {
+        if ($curlError || $curlErrno !== 0) {
+            $errorMsg = "cURL Error #{$curlErrno}: {$curlError}";
+            
             if (function_exists('logModuleCall')) {
-                logModuleCall('inter', 'getToken', $url, $data, $error, ['http_code' => $httpCode]);
+                logModuleCall('inter', 'getToken_error', $url, $data, $errorMsg, ['http_code' => $httpCode, 'errno' => $curlErrno]);
             } else {
-                error_log("Inter OAuth Error: " . $error);
+                error_log("Inter OAuth Error: " . $errorMsg);
             }
-            return false;
+            
+            return [
+                'error' => $errorMsg,
+                'errno' => $curlErrno,
+                'http_code' => $httpCode
+            ];
         }
         
         if ($httpCode !== 200) {
@@ -147,16 +171,29 @@ class InterOAuth {
         $token = $this->getToken($scope);
         
         if (!$token || !isset($token['access_token'])) {
+            // Se getToken retornou array com erro
+            if (is_array($token) && isset($token['error'])) {
+                return [
+                    'success' => false,
+                    'http_code' => $token['http_code'] ?? 0,
+                    'error' => 'Falha na autenticação OAuth: ' . $token['error'],
+                    'message' => 'Falha na autenticação OAuth: ' . $token['error'],
+                    'data' => $token,
+                    'raw_response' => null
+                ];
+            }
+            
             // Retornar mais informações sobre o erro do token
             return [
                 'success' => false,
                 'http_code' => 0,
+                'error' => 'Token OAuth não obtido',
+                'message' => 'Token OAuth não obtido - verifique credenciais e certificados',
                 'data' => [
-                    'error' => 'Token OAuth não obtido',
                     'token_response' => $token,
                     'scope_used' => $scope
                 ],
-                'raw_response' => 'Token OAuth não disponível'
+                'raw_response' => null
             ];
         }
         
@@ -165,13 +202,29 @@ class InterOAuth {
         $ch = curl_init();
         curl_setopt($ch, CURLOPT_URL, $url);
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
-        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
         
-        // Se certificados foram fornecidos, usar autenticação mútua
-        if ($this->certificadoPath && $this->chavePath && file_exists($this->certificadoPath) && file_exists($this->chavePath)) {
-            curl_setopt($ch, CURLOPT_SSLCERT, $this->certificadoPath);
-            curl_setopt($ch, CURLOPT_SSLKEY, $this->chavePath);
+        // Usar APENAS o nome do arquivo relativo ao ROOTDIR
+        if ($this->certificadoPath && $this->chavePath) {
+            $certPath = $this->certificadoPath;
+            $keyPath = $this->chavePath;
+            
+            if (defined('ROOTDIR')) {
+                $certPath = str_replace(ROOTDIR . '/', '', $certPath);
+                $keyPath = str_replace(ROOTDIR . '/', '', $keyPath);
+            }
+            
+            if (strpos($certPath, '/') !== false) {
+                $certPath = basename($certPath);
+                $keyPath = basename($keyPath);
+            }
+            
+            curl_setopt($ch, CURLOPT_SSLCERT, $certPath);
+            curl_setopt($ch, CURLOPT_SSLKEY, $keyPath);
+        }
+        
+        // Usar TLS 1.2 como no exemplo do Inter
+        if (strtoupper($method) === 'POST') {
+            curl_setopt($ch, CURLOPT_SSLVERSION, CURL_SSLVERSION_TLSv1_2);
         }
         
         $headers = [
@@ -209,16 +262,63 @@ class InterOAuth {
         
         $response = curl_exec($ch);
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $error = curl_error($ch);
+        $curlError = curl_error($ch);
+        $curlErrno = curl_errno($ch);
+        
+        // Informações detalhadas do cURL para debug
+        $curlInfo = curl_getinfo($ch);
         curl_close($ch);
         
-        if ($error) {
-            if (function_exists('logModuleCall')) {
-                logModuleCall('inter', 'makeRequest', $url, $data, $error, ['http_code' => $httpCode, 'method' => $method]);
-            } else {
-                error_log("Inter OAuth Request Error: " . $error);
+        if ($curlError || $curlErrno !== 0) {
+            $errorDetails = "cURL Error #{$curlErrno}: {$curlError}";
+            
+            // Adicionar contexto específico baseado no código de erro
+            $errorContext = '';
+            switch ($curlErrno) {
+                case 35: // SSL connect error
+                case 51: // Peer certificate cannot be authenticated
+                case 58: // Problem with the local SSL certificate
+                case 59: // Couldn't set certificate
+                case 60: // SSL certificate problem
+                case 77: // Problem with reading the SSL CA cert
+                    $errorContext = " (Problema com certificado SSL - verifique os arquivos .crt e .key)";
+                    break;
+                case 6:  // Couldn't resolve host
+                case 7:  // Failed to connect
+                    $errorContext = " (Problema de conexão - verifique internet/firewall)";
+                    break;
             }
-            return false;
+            
+            $fullError = $errorDetails . $errorContext;
+            
+            if (function_exists('logModuleCall')) {
+                logModuleCall('inter', 'makeRequest_curl_error', $url, [
+                    'method' => $method,
+                    'data' => $data,
+                    'errno' => $curlErrno,
+                    'error' => $curlError,
+                    'ssl_cert' => $this->certificadoPath,
+                    'ssl_key' => $this->chavePath,
+                    'ssl_cert_exists' => file_exists($this->certificadoPath ?? ''),
+                    'ssl_key_exists' => file_exists($this->chavePath ?? '')
+                ], $fullError, [
+                    'http_code' => $httpCode,
+                    'curl_info' => $curlInfo
+                ]);
+            } else {
+                error_log("Inter OAuth Request Error: " . $fullError);
+            }
+            
+            // Retornar array estruturado com detalhes do erro
+            return [
+                'success' => false,
+                'http_code' => $httpCode,
+                'error' => $fullError,
+                'message' => $fullError,
+                'curl_errno' => $curlErrno,
+                'data' => null,
+                'raw_response' => null
+            ];
         }
         
         $result = json_decode($response, true);
@@ -232,10 +332,29 @@ class InterOAuth {
             logModuleCall('inter', 'makeRequest', $url, $data, $response, ['http_code' => $httpCode, 'method' => $method]);
         }
         
+        // Extrair mensagem de erro se houver
+        $errorMessage = null;
+        if ($httpCode < 200 || $httpCode >= 300) {
+            if (isset($result['title'])) {
+                $errorMessage = $result['title'];
+                if (isset($result['detail'])) {
+                    $errorMessage .= ': ' . $result['detail'];
+                }
+            } elseif (isset($result['message'])) {
+                $errorMessage = $result['message'];
+            } elseif (isset($result['error'])) {
+                $errorMessage = $result['error'];
+            } else {
+                $errorMessage = 'HTTP ' . $httpCode;
+            }
+        }
+        
         return [
             'success' => $httpCode >= 200 && $httpCode < 300,
             'http_code' => $httpCode,
             'data' => $result,
+            'error' => $errorMessage,
+            'message' => $errorMessage,
             'raw_response' => $response // Manter resposta bruta para debug
         ];
     }

@@ -414,72 +414,19 @@ function inter_link($params) {
             
             // Validar se as credenciais estão configuradas
             if (empty($clientId) || empty($clientSecret)) {
-                $errorHtml = '<div class="alert alert-danger" style="padding: 15px; margin: 10px 0; border: 1px solid #f5c6cb; background: #f8d7da; color: #721c24; border-radius: 5px;">';
-                $errorHtml .= '<strong>Erro: Credenciais não configuradas</strong><br>';
-                $errorHtml .= 'Client ID ou Client Secret não encontrados no configuration.php<br>';
-                $errorHtml .= '<br><strong>Debug:</strong><br>';
-                $errorHtml .= '- $inter_cliente_id (global): ' . (isset($inter_cliente_id) && !empty($inter_cliente_id) ? '✓ Configurado (' . substr($inter_cliente_id, 0, 10) . '...)' : '✗ NÃO CONFIGURADO') . '<br>';
-                $errorHtml .= '- $inter_secret (global): ' . (isset($inter_secret) && !empty($inter_secret) ? '✓ Configurado (' . substr($inter_secret, 0, 10) . '...)' : '✗ NÃO CONFIGURADO') . '<br>';
-                $errorHtml .= '- $GLOBALS[inter_cliente_id]: ' . (isset($GLOBALS['inter_cliente_id']) && !empty($GLOBALS['inter_cliente_id']) ? '✓ Configurado' : '✗ NÃO CONFIGURADO') . '<br>';
-                $errorHtml .= '- $GLOBALS[inter_secret]: ' . (isset($GLOBALS['inter_secret']) && !empty($GLOBALS['inter_secret']) ? '✓ Configurado' : '✗ NÃO CONFIGURADO') . '<br>';
-                $errorHtml .= '- $clientId (final): ' . (isset($clientId) && !empty($clientId) ? '✓ Definido (' . substr($clientId, 0, 10) . '...)' : '✗ NÃO DEFINIDO') . '<br>';
-                $errorHtml .= '- $clientSecret (final): ' . (isset($clientSecret) && !empty($clientSecret) ? '✓ Definido (' . substr($clientSecret, 0, 10) . '...)' : '✗ NÃO DEFINIDO') . '<br>';
-                $errorHtml .= '</div>';
-                return $errorHtml;
+                return '<div class="alert alert-danger">Client ID e/ou Client Secret não configurados no arquivo configuration.php.</div>';
             }
             
             // Inicializar OAuth
             $oauth = new InterOAuth($clientId, $clientSecret, $sandbox, $certificadoPath, $chavePath);
             
             // Testar token antes de criar cobrança
-            // Nota: Certificados podem não ser obrigatórios para obter token OAuth
             $tokenTest = $oauth->getToken($scope);
             if (!$tokenTest || !isset($tokenTest['access_token'])) {
-                $errorHtml = '<div class="alert alert-danger" style="padding: 15px; margin: 10px 0; border: 1px solid #f5c6cb; background: #f8d7da; color: #721c24; border-radius: 5px;">';
-                $errorHtml .= '<strong>Erro ao obter token OAuth:</strong><br>';
-                $errorHtml .= 'Não foi possível obter o token de autenticação. Verifique:<br>';
-                $errorHtml .= '- Client ID e Secret no configuration.php<br>';
-                $errorHtml .= '- Escopos configurados no Internet Banking do Inter<br>';
-                $errorHtml .= '- Ambiente correto (Sandbox/Produção)<br>';
-                $errorHtml .= '<br><strong>Configurações atuais:</strong><br>';
-                $errorHtml .= '- Ambiente: ' . ($sandbox ? 'Sandbox' : 'Produção') . '<br>';
-                $errorHtml .= '- Escopo: ' . htmlspecialchars($scope) . '<br>';
-                $errorHtml .= '- Client ID: ' . (isset($clientId) && !empty($clientId) ? '✓ Configurado (' . substr($clientId, 0, 10) . '...)' : '✗ NÃO CONFIGURADO') . '<br>';
-                $errorHtml .= '- Client Secret: ' . (isset($clientSecret) && !empty($clientSecret) ? '✓ Configurado (' . substr($clientSecret, 0, 10) . '...)' : '✗ NÃO CONFIGURADO') . '<br>';
-                
-                // Mostrar info sobre certificados (podem não ser necessários para OAuth)
-                if (!empty($certificadoPath) || !empty($chavePath)) {
-                    $errorHtml .= '<br><strong>Certificados (opcionais para OAuth):</strong><br>';
-                    $errorHtml .= '- Certificado: ' . (file_exists($certificadoPath) ? '✓ Encontrado: ' . htmlspecialchars($certificadoPath) : '✗ NÃO ENCONTRADO: ' . htmlspecialchars($certificadoPath ?? 'Não configurado')) . '<br>';
-                    $errorHtml .= '- Chave: ' . (file_exists($chavePath) ? '✓ Encontrado: ' . htmlspecialchars($chavePath) : '✗ NÃO ENCONTRADO: ' . htmlspecialchars($chavePath ?? 'Não configurado')) . '<br>';
-                    
-                    // Debug: Listar arquivos no diretório
-                    $rootPath = '/var/www/html/';
-                    if (is_dir($rootPath)) {
-                        $files = glob($rootPath . 'Inter*');
-                        $errorHtml .= '<br><strong>Arquivos encontrados no diretório /var/www/html/:</strong><br>';
-                        if (empty($files)) {
-                            $errorHtml .= '<em>Nenhum arquivo "Inter*" encontrado</em><br>';
-                        } else {
-                            foreach ($files as $file) {
-                                $errorHtml .= '- ' . htmlspecialchars(basename($file)) . '<br>';
-                            }
-                        }
-                    }
-                    
-                    $errorHtml .= '<small>Nota: Certificados podem não ser necessários para obter o token OAuth, mas são recomendados para operações sensíveis.</small><br>';
-                }
-                
-                // Mostrar resposta do token se disponível
-                if ($tokenTest && is_array($tokenTest)) {
-                    $errorHtml .= '<br><details><summary style="cursor: pointer;">Resposta do Token (clique para expandir)</summary>';
-                    $errorHtml .= '<pre style="background: #fff; padding: 10px; margin-top: 10px; border-radius: 3px;">';
-                    $errorHtml .= htmlspecialchars(json_encode($tokenTest, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
-                    $errorHtml .= '</pre></details>';
-                }
-                
-                $errorHtml .= '</div>';
-                return $errorHtml;
+                $errorMsg = 'Erro ao obter token OAuth. ';
+                $errorMsg .= 'Ambiente: ' . ($sandbox ? 'Sandbox' : 'Produção') . '. ';
+                $errorMsg .= 'Verifique as credenciais no configuration.php.';
+                return '<div class="alert alert-danger">' . $errorMsg . '</div>';
             }
             
             // Preparar dados do pagador
@@ -1167,19 +1114,41 @@ function inter_link($params) {
             <div id="pix-tab" class="payment-tab-content active">
                 <div class="payment-section">
                     <h5>Pagamento via PIX</h5>
-                    <p>Copie o código abaixo e cole no seu aplicativo bancário para realizar o pagamento instantâneo.</p>
+                    <p>Escaneie o QR Code com o app do seu banco ou copie o código abaixo.</p>
                     
+                    <!-- QR Code gerado por JavaScript -->
+                    <div style="text-align: center; margin: 20px 0;">
+                        <div id="qrcode-container" style="display: inline-block; padding: 15px; background: white;"></div>
+                    </div>
+                    
+                    
+                    <h5 style="margin-top: 20px;">PIX Copia e Cola</h5>
                     <div class="code-box" id="pix-code">' . htmlspecialchars($cobranca->qr_code) . '</div>
                     
-                    <button class="btn-payment btn-copy" onclick="copyPixCode(); return false;" style="width: 100%;">
-                        Copiar Código PIX
+                    <button class="btn-payment btn-copy" onclick="copyPixCode(); return false;" style="width: 100%; margin-top: 10px;">
+                        📋 Copiar Código PIX
                     </button>
                     
                     <div class="alert-payment alert-success" style="margin-top: 15px;">
-                        <strong>Pagamento instantâneo:</strong> Assim que você pagar, receberemos a confirmação automaticamente.
+                        <strong>⚡ Pagamento instantâneo:</strong> Assim que você pagar, receberemos a confirmação automaticamente.
                     </div>
                 </div>
-            </div>';
+            </div>
+            
+            <!-- Biblioteca QRCode.js -->
+            <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+            <script>
+                // Gerar QR Code do PIX
+                var pixCode = ' . json_encode($cobranca->qr_code) . ';
+                new QRCode(document.getElementById("qrcode-container"), {
+                    text: pixCode,
+                    width: 180,
+                    height: 180,
+                    colorDark: "#000000",
+                    colorLight: "#ffffff",
+                    correctLevel: QRCode.CorrectLevel.M
+                });
+            </script>';
         }
         
         // Aba Boleto

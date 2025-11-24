@@ -1,0 +1,399 @@
+<?php
+
+use WHMCS\Database\Capsule;
+
+// ===== VERIFICAR SE É FATURA INTER E GERAR PDF PERSONALIZADO =====
+if (strtolower($paymentmodule) == "inter" && $status == "Unpaid") {
+    // Buscar dados da cobrança Inter
+    $cobranca = Capsule::table('mod_inter_cobrancas')
+        ->where('invoiceid', $invoiceid)
+        ->first();
+    
+    if ($cobranca && !empty($cobranca->linha_digitavel)) {
+        // Limpar todas as páginas existentes e começar do zero
+        $numPages = $pdf->getNumPages();
+        for ($i = $numPages; $i > 0; $i--) {
+            $pdf->deletePage($i);
+        }
+        
+        // Configurações do documento
+        $pdf->SetCreator('WHMCS - Banco Inter');
+        $pdf->SetAuthor('Boahost');
+        $pdf->SetTitle('Boleto Inter - Fatura #' . $invoiceid);
+        $pdf->SetSubject('Boleto de Pagamento');
+        
+        // Remover header e footer padrão
+        $pdf->setPrintHeader(false);
+        $pdf->setPrintFooter(false);
+        
+        // Adicionar nova página
+        $pdf->AddPage();
+        
+        // Configurar fonte
+        $pdf->SetFont('helvetica', '', 10);
+        
+        // Cores (estilo Iugu)
+        $corCinza = array(204, 204, 204);
+        $corCinzaClaro = array(239, 239, 239);
+        
+        // ===== LAYOUT ESTILO IUGU =====
+        
+        // HEADER - Nome da instituição e número do documento
+        $pdf->SetFont('helvetica', 'B', 14);
+        $pdf->SetTextColor(0, 0, 0);
+        $pdf->Cell(0, 8, 'BANCO INTER - INSTITUIÇÃO DE PAGAMENTO S A', 0, 1, 'L');
+        $pdf->SetFont('helvetica', '', 10);
+        $pdf->Cell(0, 5, $cobranca->nosso_numero ?? '401', 0, 1, 'L');
+        $pdf->Cell(0, 5, $cobranca->linha_digitavel ?? '', 0, 1, 'L');
+        $pdf->Ln(5);
+        
+        // Tabela principal com 3 colunas (estilo Iugu)
+        $pdf->SetDrawColor($corCinza[0], $corCinza[1], $corCinza[2]);
+        $pdf->SetLineWidth(0.3);
+        
+        // Linha 1: LOCAL DE PAGAMENTO + VENCIMENTO
+        $pdf->SetFont('helvetica', '', 7);
+        $pdf->SetFillColor($corCinzaClaro[0], $corCinzaClaro[1], $corCinzaClaro[2]);
+        $pdf->Cell(130, 5, 'LOCAL DE PAGAMENTO', 1, 0, 'L', true);
+        $pdf->Cell(60, 5, 'VENCIMENTO', 1, 1, 'L', true);
+        
+        $pdf->SetFont('helvetica', '', 9);
+        $vencimento = !empty($duedate) ? date('d/m/Y', strtotime($duedate)) : 'N/A';
+        $pdf->Cell(130, 6, 'Pagável em qualquer banco ou lotérica.', 1, 0, 'L');
+        $pdf->Cell(60, 6, $vencimento, 1, 1, 'R');
+        
+        // Linha 2: BENEFICIÁRIO + AGÊNCIA/CÓDIGO BENEFICIÁRIO
+        $pdf->SetFont('helvetica', '', 7);
+        $pdf->SetFillColor($corCinzaClaro[0], $corCinzaClaro[1], $corCinzaClaro[2]);
+        $pdf->Cell(130, 5, 'BENEFICIÁRIO', 1, 0, 'L', true);
+        $pdf->Cell(60, 5, 'SACADOR/AVALISTA', 1, 1, 'L', true);
+        
+        $pdf->SetFont('helvetica', '', 9);
+        $companyName = $GLOBALS['CONFIG']['CompanyName'] ?? 'BOAHOST - SOLUÇÕES PARA INTERNET';
+        $companyTaxId = $GLOBALS['CONFIG']['TaxID'] ?? '';
+        $pdf->Cell(130, 6, $companyName, 1, 0, 'L');
+        $pdf->Cell(60, 6, '', 1, 1, 'R');
+        
+        if ($companyTaxId) {
+            $pdf->SetFont('helvetica', '', 8);
+            $pdf->Cell(130, 5, 'CNPJ: ' . $companyTaxId, 0, 1, 'L');
+        }
+        
+        // INSTRUÇÕES + PIX
+        $pdf->SetFont('helvetica', '', 7);
+        $pdf->SetFillColor($corCinzaClaro[0], $corCinzaClaro[1], $corCinzaClaro[2]);
+        
+        // Verificar se tem PIX
+        if (!empty($cobranca->qr_code)) {
+            // Com PIX - 2 colunas
+            $pdf->Cell(100, 5, 'INSTRUÇÕES', 1, 0, 'L', true);
+            $pdf->Cell(30, 5, 'PIX', 1, 0, 'C', true);
+            $pdf->Cell(60, 5, 'VALOR DO DOCUMENTO', 1, 1, 'L', true);
+            
+            // Conteúdo
+            $pdf->SetFont('helvetica', '', 8);
+            $yStart = $pdf->GetY();
+            
+            // Instruções (lado esquerdo)
+            $pdf->SetXY(15, $yStart);
+            $instrucoes = "Após o vencimento cobrar: Multa por atraso de R\$ 0,08\nNão receber após o dia " . date('d/m/Y', strtotime($duedate));
+            $pdf->MultiCell(100, 4, $instrucoes, 1, 'L');
+            
+            // QR Code PIX (centro) - USANDO TCPDF NATIVO
+            $yQr = $yStart;
+            $pdf->SetXY(115, $yQr);
+            // Usar write2DBarcode do TCPDF para gerar QR Code
+            $pdf->write2DBarcode($cobranca->qr_code, 'QRCODE,H', 117, $yQr + 2, 26, 26, '', 'N');
+            
+            // Valor do documento (lado direito)
+            $pdf->SetXY(145, $yStart);
+            $valor = 'R$ ' . number_format($total, 2, ',', '.');
+            $pdf->Cell(60, 30, $valor, 1, 1, 'R');
+            
+        } else {
+            // Sem PIX - layout normal
+            $pdf->Cell(130, 5, 'INSTRUÇÕES', 1, 0, 'L', true);
+            $pdf->Cell(60, 5, 'VALOR DO DOCUMENTO', 1, 1, 'L', true);
+            
+            $pdf->SetFont('helvetica', '', 8);
+            $instrucoes = "Após o vencimento cobrar: Multa por atraso de R\$ 0,08\nNão receber após o dia " . date('d/m/Y', strtotime($duedate));
+            $pdf->Cell(130, 15, $instrucoes, 1, 0, 'L');
+            $valor = 'R$ ' . number_format($total, 2, ',', '.');
+            $pdf->Cell(60, 15, $valor, 1, 1, 'R');
+        }
+        
+        // CLIENTE
+        $pdf->SetFont('helvetica', '', 7);
+        $pdf->SetFillColor($corCinzaClaro[0], $corCinzaClaro[1], $corCinzaClaro[2]);
+        $pdf->Cell(0, 5, 'CLIENTE', 1, 1, 'L', true);
+        
+        $pdf->SetFont('helvetica', '', 8);
+        $pagadorNome = ($clientsdetails['firstname'] ?? '') . ' ' . ($clientsdetails['lastname'] ?? '');
+        if (!empty($clientsdetails['companyname'])) {
+            $pagadorNome = $clientsdetails['companyname'] . ' - CPF/CNPJ: ' . ($clientsdetails['tax_id'] ?? '');
+        }
+        $pdf->Cell(0, 5, $pagadorNome, 1, 1, 'L');
+        
+        if (!empty($clientsdetails['address1'])) {
+            $endereco = $clientsdetails['address1'];
+            if (!empty($clientsdetails['city'])) {
+                $endereco .= ' - ' . $clientsdetails['city'] . ', ' . ($clientsdetails['state'] ?? '') . ' - CEP: ' . ($clientsdetails['postcode'] ?? '');
+            }
+            $pdf->Cell(0, 4, $endereco, 0, 1, 'L');
+        }
+        
+        $pdf->Ln(10);
+        
+        // LINHA DIGITÁVEL COM CÓDIGO DE BARRAS
+        $pdf->SetFont('helvetica', 'B', 9);
+        $pdf->Cell(0, 5, 'Linha Digitável', 0, 1, 'C');
+        $pdf->SetFont('courier', 'B', 11);
+        $pdf->Cell(0, 6, $cobranca->linha_digitavel ?? '', 0, 1, 'C');
+        
+        // CÓDIGO DE BARRAS (se tiver)
+        if (!empty($cobranca->linha_digitavel)) {
+            $pdf->Ln(3);
+            // Gerar código de barras Interleaved 2 of 5 (usado em boletos)
+            $barcodeData = str_replace(['.', ' ', '-'], '', $cobranca->linha_digitavel);
+            $pdf->write1DBarcode($barcodeData, 'I25', '', '', '', 18, 0.4, '', 'N');
+        }
+        
+        $pdf->Ln(5);
+        
+        // BENEFICIÁRIO (Seção final)
+        $pdf->Ln(10);
+        $pdf->SetFont('helvetica', 'B', 11);
+        $pdf->SetFillColor(239, 239, 239);
+        $pdf->Cell(0, 8, 'BENEFICIÁRIO', 0, 1, 'C', true);
+        
+        $pdf->Ln(3);
+        $pdf->SetFont('helvetica', '', 9);
+        $companyAddress = $GLOBALS['CONFIG']['Address'] ?? '';
+        
+        if (!empty($companyName)) {
+            $pdf->Cell(0, 5, $companyName, 0, 1, 'L');
+        }
+        if (!empty($companyTaxId)) {
+            $pdf->Cell(0, 5, 'CNPJ: ' . $companyTaxId, 0, 1, 'L');
+        }
+        if (!empty($companyAddress)) {
+            $pdf->Cell(0, 5, $companyAddress, 0, 1, 'L');
+        }
+        
+        // Rodapé
+        $pdf->SetY(-15);
+        $pdf->SetFont('helvetica', 'I', 8);
+        $pdf->SetTextColor(128, 128, 128);
+        $pdf->Cell(0, 10, 'Boleto gerado em ' . date('d/m/Y \à\s H:i:s'), 0, 0, 'C');
+        
+        // Não continuar com o PDF nativo - o WHMCS vai gerar o PDF automaticamente
+        return;
+    }
+}
+// ===== FIM DA LÓGICA INTER =====
+
+# Logo
+$logoFilename = 'placeholder.png';
+if (file_exists(ROOTDIR . '/assets/img/logo.png')) {
+    $logoFilename = 'logo.png';
+} elseif (file_exists(ROOTDIR . '/assets/img/logo.jpg')) {
+    $logoFilename = 'logo.jpg';
+}
+$pdf->Image(ROOTDIR . '/assets/img/' . $logoFilename, 15, 25, 75);
+
+# Invoice Status
+$pdf->SetXY(0, 0);
+$pdf->SetFont($pdfFont, 'B', 28);
+$pdf->SetTextColor(255);
+$pdf->SetLineWidth(0.75);
+$pdf->StartTransform();
+$pdf->Rotate(-35, 100, 225);
+if ($status == 'Draft') {
+    $pdf->SetFillColor(200);
+    $pdf->SetDrawColor(140);
+} elseif ($status == 'Paid') {
+    $pdf->SetFillColor(151, 223, 74);
+    $pdf->SetDrawColor(110, 192, 70);
+} elseif ($status == 'Cancelled') {
+    $pdf->SetFillColor(200);
+    $pdf->SetDrawColor(140);
+} elseif ($status == 'Refunded') {
+    $pdf->SetFillColor(131, 182, 218);
+    $pdf->SetDrawColor(91, 136, 182);
+} elseif ($status == 'Collections') {
+    $pdf->SetFillColor(3, 3, 2);
+    $pdf->SetDrawColor(127);
+} else {
+    $pdf->SetFillColor(223, 85, 74);
+    $pdf->SetDrawColor(171, 49, 43);
+}
+if ($status == 'Payment Pending'){
+$pdf->Cell(100, 18, strtoupper(Lang::trans('invoices' . str_replace(' ', '', $status))), 'TB', 0, 'C', '1');
+} else {
+$pdf->Cell(100, 18, strtoupper(Lang::trans('invoices' . strtolower($status))), 'TB', 0, 'C', '1');
+}
+$pdf->StopTransform();
+$pdf->SetTextColor(0);
+
+# Company Details
+$pdf->SetXY(15, 42);
+$pdf->SetFont($pdfFont, '', 13);
+foreach ($companyaddress as $addressLine) {
+    $pdf->Cell(180, 4, trim($addressLine), 0, 1, 'R');
+    $pdf->SetFont($pdfFont, '', 9);
+}
+if ($taxCode) {
+    $pdf->Cell(180, 4, $taxIdLabel . ': ' . trim($taxCode), 0, 1, 'R');
+}
+$pdf->Ln(5);
+
+# Header Bar
+
+/**
+ * Invoice header
+ *
+ * You can optionally define a header/footer in a way that is repeated across page breaks.
+ * For more information, see https://docs.whmcs.com/PDF_Invoice#Header.2FFooter
+ */
+
+$pdf->SetFont($pdfFont, 'B', 15);
+$pdf->SetFillColor(239);
+$pdf->Cell(0, 8, $pagetitle, 0, 1, 'L', '1');
+$pdf->SetFont($pdfFont, '', 10);
+$pdf->Cell(0, 6, Lang::trans('invoicesdatecreated') . ': ' . $datecreated, 0, 1, 'L', '1');
+$pdf->Cell(0, 6, Lang::trans('invoicesdatedue') . ': ' . $duedate, 0, 1, 'L', '1');
+$pdf->Ln(10);
+
+$startpage = $pdf->GetPage();
+
+# Clients Details
+$addressypos = $pdf->GetY();
+$pdf->SetFont($pdfFont, 'B', 10);
+$pdf->Cell(0, 4, Lang::trans('invoicesinvoicedto'), 0, 1);
+$pdf->SetFont($pdfFont, '', 9);
+if ($clientsdetails["companyname"]) {
+    $pdf->Cell(0, 4, $clientsdetails["companyname"], 0, 1, 'L');
+    $pdf->Cell(0, 4, Lang::trans('invoicesattn') . ': ' . $clientsdetails["firstname"] . ' ' . $clientsdetails["lastname"], 0, 1, 'L');
+} else {
+    $pdf->Cell(0, 4, $clientsdetails["firstname"] . " " . $clientsdetails["lastname"], 0, 1, 'L');
+}
+$pdf->Cell(0, 4, $clientsdetails["address1"], 0, 1, 'L');
+if ($clientsdetails["address2"]) {
+    $pdf->Cell(0, 4, $clientsdetails["address2"], 0, 1, 'L');
+}
+$pdf->Cell(0, 4, $clientsdetails["city"] . ", " . $clientsdetails["state"] . ", " . $clientsdetails["postcode"], 0, 1, 'L');
+$pdf->Cell(0, 4, $clientsdetails["country"], 0, 1, 'L');
+if (array_key_exists('tax_id', $clientsdetails) && $clientsdetails['tax_id']) {
+    $pdf->Cell(0, 4, $taxIdLabel . ': ' . $clientsdetails['tax_id'], 0, 1, 'L');
+}
+if ($customfields) {
+    $pdf->Ln();
+    foreach ($customfields as $customfield) {
+        $pdf->Cell(0, 4, $customfield['fieldname'] . ': ' . $customfield['value'], 0, 1, 'L');
+    }
+}
+$pdf->Ln(10);
+
+# Invoice Items
+$tblhtml = '<table width="100%" bgcolor="#ccc" cellspacing="1" cellpadding="2" border="0">
+    <tr height="30" bgcolor="#efefef" style="font-weight:bold;text-align:center;">
+        <td width="80%">' . Lang::trans('invoicesdescription') . '</td>
+        <td width="20%">' . Lang::trans('quotelinetotal') . '</td>
+    </tr>';
+foreach ($invoiceitems as $item) {
+    $tblhtml .= '
+    <tr bgcolor="#fff">
+        <td align="left">' . nl2br($item['description']) . '<br /></td>
+        <td align="center">' . $item['amount'] . '</td>
+    </tr>';
+}
+$tblhtml .= '
+    <tr height="30" bgcolor="#efefef" style="font-weight:bold;">
+        <td align="right">' . Lang::trans('invoicessubtotal') . '</td>
+        <td align="center">' . $subtotal . '</td>
+    </tr>';
+if ($taxname) {
+    $tblhtml .= '
+    <tr height="30" bgcolor="#efefef" style="font-weight:bold;">
+        <td align="right">' . $taxrate . '% ' . $taxname . '</td>
+        <td align="center">' . $tax . '</td>
+    </tr>';
+}
+if ($taxname2) {
+    $tblhtml .= '
+    <tr height="30" bgcolor="#efefef" style="font-weight:bold;">
+        <td align="right">' . $taxrate2 . '% ' . $taxname2 . '</td>
+        <td align="center">' . $tax2 . '</td>
+    </tr>';
+}
+$tblhtml .= '
+    <tr height="30" bgcolor="#efefef" style="font-weight:bold;">
+        <td align="right">' . Lang::trans('invoicescredit') . '</td>
+        <td align="center">' . $credit . '</td>
+    </tr>
+    <tr height="30" bgcolor="#efefef" style="font-weight:bold;">
+        <td align="right">' . Lang::trans('invoicestotal') . '</td>
+        <td align="center">' . $total . '</td>
+    </tr>
+</table>';
+
+$pdf->writeHTML($tblhtml, true, false, false, false, '');
+
+$pdf->Ln(5);
+
+# Transactions
+$pdf->SetFont($pdfFont, 'B', 12);
+$pdf->Cell(0, 4, Lang::trans('invoicestransactions'), 0, 1);
+
+$pdf->Ln(5);
+
+$pdf->SetFont($pdfFont, '', 9);
+
+$tblhtml = '<table width="100%" bgcolor="#ccc" cellspacing="1" cellpadding="2" border="0">
+    <tr height="30" bgcolor="#efefef" style="font-weight:bold;text-align:center;">
+        <td width="25%">' . Lang::trans('invoicestransdate') . '</td>
+        <td width="25%">' . Lang::trans('invoicestransgateway') . '</td>
+        <td width="30%">' . Lang::trans('invoicestransid') . '</td>
+        <td width="20%">' . Lang::trans('invoicestransamount') . '</td>
+    </tr>';
+
+if (!count($transactions)) {
+    $tblhtml .= '
+    <tr bgcolor="#fff">
+        <td colspan="4" align="center">' . Lang::trans('invoicestransnonefound') . '</td>
+    </tr>';
+} else {
+    foreach ($transactions AS $trans) {
+        $tblhtml .= '
+        <tr bgcolor="#fff">
+            <td align="center">' . $trans['date'] . '</td>
+            <td align="center">' . $trans['gateway'] . '</td>
+            <td align="center">' . $trans['transid'] . '</td>
+            <td align="center">' . $trans['amount'] . '</td>
+        </tr>';
+    }
+}
+$tblhtml .= '
+    <tr height="30" bgcolor="#efefef" style="font-weight:bold;">
+        <td colspan="3" align="right">' . Lang::trans('invoicesbalance') . '</td>
+        <td align="center">' . $balance . '</td>
+    </tr>
+</table>';
+
+$pdf->writeHTML($tblhtml, true, false, false, false, '');
+
+# Notes
+if ($notes) {
+    $pdf->Ln(5);
+    $pdf->SetFont($pdfFont, '', 8);
+    $pdf->MultiCell(170, 5, Lang::trans('invoicesnotes') . ': ' . $notes);
+}
+
+# Generation Date
+$pdf->SetFont($pdfFont, '', 8);
+$pdf->Ln(5);
+$pdf->Cell(180, 4, Lang::trans('invoicepdfgenerated') . ' ' . getTodaysDate(1), '', '', 'C');
+
+/**
+ * Invoice footer
+ */

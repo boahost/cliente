@@ -16,7 +16,7 @@ try {
         die("Erro de conexão: " . $conn->connect_error);
     }
     
-    $newUrl = 'http://localhost:8080/';
+    $newUrl = 'https://app.boahost.net/cliente/';
     
     // Atualizar Domain
     $sql = "UPDATE `tblconfiguration` SET `value` = ?, `updated_at` = NOW() WHERE `setting` = 'Domain'";

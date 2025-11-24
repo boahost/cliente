@@ -306,20 +306,10 @@
 </head>
 <body>
 
-    <div class="container-fluid invoice-container">
-
-        {if $invalidInvoiceIdRequested}
-
-            <div class="invoice-content">
-                <div class="alert-box alert-danger">
-                    <h4>{lang key='error'}</h4>
-                    <p>{lang key='invoiceserror'}</p>
-                </div>
-            </div>
-
-        {else}
-
-            <div class="invoice-header">
+    {if !$invalidInvoiceIdRequested}
+        <!-- Header FORA do container branco -->
+        <div class="invoice-header">
+            <div class="container-fluid">
                 <div class="row align-items-center">
                     <div class="col-md-6">
                         <img  style="max-width:300px;" src="https://painel.boahost.net/images/logos/RI0aSn1TTsA.png" title="{$companyname}" alt="{$companyname}" />
@@ -351,6 +341,21 @@
                     </div>
                 </div>
             </div>
+        </div>
+    {/if}
+
+    <div class="container-fluid invoice-container">
+
+        {if $invalidInvoiceIdRequested}
+
+            <div class="invoice-content">
+                <div class="alert-box alert-danger">
+                    <h4>{lang key='error'}</h4>
+                    <p>{lang key='invoiceserror'}</p>
+                </div>
+            </div>
+
+        {else}
 
             <div class="invoice-content">
 
