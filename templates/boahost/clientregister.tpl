@@ -80,7 +80,16 @@
                         <h3 class="card-title">{lang key='orderForm.billingAddress'}</h3>
 
                         <div class="row">
-                            <div class="col-sm-12">
+                            <!-- CEP primeiro: preenche endereço, bairro, cidade e estado automaticamente -->
+                            <div class="col-sm-5">
+                                <div class="form-group prepend-icon">
+                                    <label for="inputPostcode" class="field-icon">
+                                        <i class="fas fa-certificate"></i>
+                                    </label>
+                                    <input type="text" name="postcode" id="inputPostcode" class="field form-control" placeholder="{lang key='orderForm.postcode'} (CEP)" value="{$clientpostcode}" {if !in_array('postcode', $optionalFields)}required{/if} autocomplete="postal-code" inputmode="numeric">
+                                </div>
+                            </div>
+                            <div class="col-sm-7">
                                 <div class="form-group prepend-icon">
                                     <label for="inputCompanyName" class="field-icon">
                                         <i class="fas fa-building"></i>
@@ -93,15 +102,15 @@
                                     <label for="inputAddress1" class="field-icon">
                                         <i class="far fa-building"></i>
                                     </label>
-                                    <input type="text" name="address1" id="inputAddress1" class="field form-control" placeholder="{lang key='orderForm.streetAddress'}" value="{$clientaddress1}"  {if !in_array('address1', $optionalFields)}required{/if}>
+                                    <input type="text" name="address1" id="inputAddress1" class="field form-control" placeholder="Endereço (rua e número)" value="{$clientaddress1}"  {if !in_array('address1', $optionalFields)}required{/if}>
                                 </div>
                             </div>
-                            <div class="col-sm-12">
+                            <div class="col-sm-5">
                                 <div class="form-group prepend-icon">
                                     <label for="inputAddress2" class="field-icon">
                                         <i class="fas fa-map-marker-alt"></i>
                                     </label>
-                                    <input type="text" name="address2" id="inputAddress2" class="field" placeholder="{lang key='orderForm.streetAddress2'}" value="{$clientaddress2}">
+                                    <input type="text" name="address2" id="inputAddress2" class="field form-control" placeholder="Bairro" value="{$clientaddress2}">
                                 </div>
                             </div>
                             <div class="col-sm-4">
@@ -112,23 +121,12 @@
                                     <input type="text" name="city" id="inputCity" class="field form-control" placeholder="{lang key='orderForm.city'}" value="{$clientcity}"  {if !in_array('city', $optionalFields)}required{/if}>
                                 </div>
                             </div>
-                            <div class="col-sm-5">
+                            <div class="col-sm-3">
                                 <div class="form-group prepend-icon">
                                     <label for="state" class="field-icon" id="inputStateIcon">
                                         <i class="fas fa-map-signs"></i>
                                     </label>
-                                    <label for="stateinput" class="field-icon" id="inputStateIcon">
-                                        <i class="fas fa-map-signs"></i>
-                                    </label>
                                     <input type="text" name="state" id="state" class="field form-control" placeholder="{lang key='orderForm.state'}" value="{$clientstate}"  {if !in_array('state', $optionalFields)}required{/if}>
-                                </div>
-                            </div>
-                            <div class="col-sm-3">
-                                <div class="form-group prepend-icon">
-                                    <label for="inputPostcode" class="field-icon">
-                                        <i class="fas fa-certificate"></i>
-                                    </label>
-                                    <input type="text" name="postcode" id="inputPostcode" class="field form-control" placeholder="{lang key='orderForm.postcode'}" value="{$clientpostcode}" {if !in_array('postcode', $optionalFields)}required{/if}>
                                 </div>
                             </div>
                             <div class="col-sm-12">
@@ -301,3 +299,82 @@
         </form>
     </div>
 {/if}
+
+{* Busca automática de endereço por CEP (provedor próprio /cep.php, sem ViaCEP) *}
+<script>
+(function () {
+    var cep = document.getElementById('inputPostcode');
+    if (!cep) return;
+    var buscando = false, ultimo = '';
+
+    function el(id) { return document.getElementById(id); }
+
+    // Ícone do campo CEP (vira spinner durante a busca).
+    var icon = document.querySelector('label[for="inputPostcode"] i');
+    var iconClass = icon ? icon.className : '';
+
+    // Mensagem de status abaixo do campo.
+    var aviso = document.createElement('small');
+    aviso.style.cssText = 'display:none;color:#8a6d3b;font-size:12px;';
+    if (cep.parentNode) { cep.parentNode.appendChild(aviso); }
+
+    function loading(on, msg, cor) {
+        if (icon) { icon.className = on ? 'fas fa-spinner fa-spin' : iconClass; }
+        cep.style.backgroundColor = on ? '#fffbe6' : '';
+        if (msg) {
+            aviso.textContent = msg;
+            aviso.style.color = cor || '#8a6d3b';
+            aviso.style.display = 'block';
+        } else {
+            aviso.style.display = 'none';
+        }
+    }
+
+    function buscar() {
+        var d = (cep.value || '').replace(/\D/g, '');
+        if (d.length !== 8 || d === ultimo || buscando) return;
+        ultimo = d;
+        buscando = true;
+        loading(true, 'Buscando endereço...');
+
+        fetch('/cep.php?cep=' + d, { credentials: 'same-origin' })
+            .then(function (r) { return r.json(); })
+            .then(function (j) {
+                buscando = false;
+                if (!j || !j.ok) {
+                    loading(false, 'CEP não encontrado. Preencha o endereço manualmente.', '#a94442');
+                    return;
+                }
+                loading(false);
+                var a1 = el('inputAddress1'), a2 = el('inputAddress2'), ci = el('inputCity');
+                if (a1 && j.logradouro) { a1.value = j.logradouro; }
+                if (a2 && j.bairro)     { a2.value = j.bairro; }   // Bairro
+                if (ci && j.cidade)     { ci.value = j.cidade; }
+                // Estado: o WHMCS troca o input por um <select id="stateselect"> (valores = UF).
+                if (j.uf) {
+                    var sel = el('stateselect');
+                    var inp = el('stateinput') || el('state');
+                    if (inp) { inp.value = j.uf; }
+                    if (sel) {
+                        sel.value = j.uf;
+                        sel.dispatchEvent(new Event('change', { bubbles: true }));
+                    }
+                }
+                // Leva o cursor para o fim do endereço, p/ o cliente digitar o número.
+                if (a1) {
+                    a1.focus();
+                    try { a1.setSelectionRange(a1.value.length, a1.value.length); } catch (e) {}
+                }
+            })
+            .catch(function () {
+                buscando = false;
+                loading(false, 'Não foi possível buscar o CEP agora. Preencha manualmente.', '#a94442');
+            });
+    }
+
+    cep.addEventListener('blur', buscar);
+    cep.addEventListener('input', function () {
+        if ((cep.value || '').replace(/\D/g, '').length === 8) buscar();
+    });
+})();
+</script>

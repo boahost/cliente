@@ -340,3 +340,83 @@
 </div>
 
 {include file="orderforms/standard_cart/recommendations-modal.tpl"}
+
+{* Bloqueia imediatamente a extensão .xyz (registro, transferência ou domínio próprio) *}
+<script>
+(function () {
+    function norm(v) { return (v || '').trim().toLowerCase().replace(/^\.+|\.+$/g, ''); }
+    function tldEhXyz(id) { var e = document.getElementById(id); return !!(e && norm(e.value) === 'xyz'); }
+    function sldTemXyz(id) { var e = document.getElementById(id); return !!(e && /\.xyz$/.test(norm(e.value))); }
+    function opcao() {
+        var r = document.querySelector('input[name="domainoption"]:checked');
+        return r ? r.value : '';
+    }
+    function temXyz() {
+        switch (opcao()) {
+            case 'owndomain': return tldEhXyz('owndomaintld') || sldTemXyz('owndomainsld');
+            case 'register':  return sldTemXyz('registersld');
+            case 'transfer':  return sldTemXyz('transfersld');
+        }
+        return tldEhXyz('owndomaintld') || sldTemXyz('owndomainsld')
+            || sldTemXyz('registersld') || sldTemXyz('transfersld');
+    }
+    // Mensagem inline (sem alert do navegador).
+    var msgBox = null;
+    function getMsgBox() {
+        if (msgBox) return msgBox;
+        var radio = document.querySelector('input[name="domainoption"]');
+        var form = radio && radio.form ? radio.form : document.querySelector('form');
+        if (!form) return null;
+        msgBox = document.createElement('div');
+        msgBox.setAttribute('role', 'alert');
+        msgBox.style.cssText = 'display:none;margin:0 0 16px;padding:12px 16px;border-radius:8px;'
+            + 'background:#fdecea;border:1px solid #f5c6cb;color:#a12622;font-size:14px;font-weight:500;';
+        msgBox.innerHTML = '<i class="fas fa-ban" style="margin-right:8px;"></i>'
+            + 'A extensão <strong>.xyz</strong> não é permitida. Por favor, escolha outra extensão de domínio.';
+        form.insertBefore(msgBox, form.firstChild);
+        return msgBox;
+    }
+    function mostrarMsg() {
+        var b = getMsgBox();
+        if (b) { b.style.display = 'block'; try { b.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {} }
+    }
+    function esconderMsg() { if (msgBox) { msgBox.style.display = 'none'; } }
+
+    function bloquear(e) {
+        if (temXyz()) {
+            if (e) { e.preventDefault(); e.stopImmediatePropagation(); e.stopPropagation(); }
+            mostrarMsg();
+            return false;
+        }
+        esconderMsg();
+        return true;
+    }
+
+    // 1) Intercepta o CLIQUE nos botões (fase de captura, ANTES do JS do WHMCS
+    //    que faz form.submit() e não dispararia o evento submit).
+    document.addEventListener('click', function (e) {
+        var t = e.target && e.target.closest ? e.target.closest('button, input[type="submit"], a.btn') : null;
+        if (!t) return;
+        if (t.id === 'useOwnDomain' || t.id === 'btnDomainContinue' || (t.closest && t.closest('.domain-input-group, .option'))) {
+            bloquear(e);
+        }
+    }, true);
+
+    // 2) Também intercepta o submit nativo do formulário, por garantia.
+    var radio = document.querySelector('input[name="domainoption"]');
+    var form = radio && radio.form ? radio.form : document.querySelector('form');
+    if (form) { form.addEventListener('submit', bloquear, true); }
+
+    // 3) Feedback ao vivo: avisa e desabilita o botão quando digita "xyz" no TLD próprio.
+    var tld = document.getElementById('owndomaintld');
+    var btn = document.getElementById('useOwnDomain');
+    if (tld) {
+        tld.addEventListener('input', function () {
+            var xyz = norm(tld.value) === 'xyz';
+            tld.style.borderColor = xyz ? '#c0392b' : '';
+            if (btn) { btn.disabled = xyz; btn.style.opacity = xyz ? '0.5' : ''; }
+            if (xyz) { mostrarMsg(); } else { esconderMsg(); }
+        });
+    }
+})();
+</script>
