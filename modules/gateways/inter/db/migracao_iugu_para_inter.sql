@@ -1,0 +1,50 @@
+-- ============================================================================
+-- Migração Iugu -> Banco Inter (documentação / reprodutibilidade)
+-- Executado em 2026-07-09. NÃO rode de novo cegamente; é registro do que foi feito.
+-- ============================================================================
+--
+-- Antes de migrar, foram criadas tabelas de BACKUP com os IDs originais (para
+-- reverter). Elas continuam no banco e podem ser dropadas quando não forem mais
+-- necessárias:
+--   bkp_iugu_hosting, bkp_iugu_domains, bkp_iugu_invoices, bkp_iugu_clients,
+--   bkp_iugu_gateway
+--
+-- ----------------------------------------------------------------------------
+-- 1) MIGRAÇÃO (iugu -> inter)
+-- ----------------------------------------------------------------------------
+-- Serviços recorrentes (define o método das faturas FUTURAS):
+--   UPDATE tblhosting  SET paymentmethod='inter' WHERE paymentmethod='iugu';
+-- Domínios:
+--   UPDATE tbldomains  SET paymentmethod='inter' WHERE paymentmethod='iugu';
+-- Faturas em aberto:
+--   UPDATE tblinvoices SET paymentmethod='inter' WHERE status='Unpaid' AND paymentmethod='iugu';
+-- Padrão dos clientes:
+--   UPDATE tblclients  SET defaultgateway='inter' WHERE defaultgateway='iugu';
+--
+-- ----------------------------------------------------------------------------
+-- 2) DESATIVAÇÃO DO GATEWAY IUGU (backup em bkp_iugu_gateway)
+-- ----------------------------------------------------------------------------
+--   DELETE FROM tblpaymentgateways WHERE gateway='iugu';
+-- (Hooks da Iugu foram movidos para includes/hooks/_backup_iugu_old/*.bak)
+--
+-- ----------------------------------------------------------------------------
+-- 3) NOME DO ARQUIVO PDF DA FATURA (anexo/download) -> "Boleto-"
+-- ----------------------------------------------------------------------------
+-- Feito via override de idioma em lang/overrides/portuguese-br.php:
+--   $_LANG['invoicefilename'] = "Boleto-";
+--
+-- ----------------------------------------------------------------------------
+-- REVERTER (se algum dia precisar voltar para a Iugu)
+-- ----------------------------------------------------------------------------
+--   UPDATE tblhosting  h JOIN bkp_iugu_hosting  b ON b.id=h.id SET h.paymentmethod='iugu';
+--   UPDATE tbldomains  d JOIN bkp_iugu_domains  b ON b.id=d.id SET d.paymentmethod='iugu';
+--   UPDATE tblinvoices i JOIN bkp_iugu_invoices b ON b.id=i.id SET i.paymentmethod='iugu';
+--   UPDATE tblclients  c JOIN bkp_iugu_clients  b ON b.id=c.id SET c.defaultgateway='iugu';
+--   INSERT INTO tblpaymentgateways SELECT * FROM bkp_iugu_gateway;   -- reativa o gateway iugu
+--
+-- ----------------------------------------------------------------------------
+-- LIMPEZA (quando tiver certeza de que está tudo ok)
+-- ----------------------------------------------------------------------------
+--   DROP TABLE IF EXISTS bkp_iugu_hosting, bkp_iugu_domains, bkp_iugu_invoices,
+--                        bkp_iugu_clients, bkp_iugu_gateway;
+-- ============================================================================
