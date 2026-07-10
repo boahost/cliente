@@ -32,9 +32,16 @@ if (empty($gateway['type'])) {
  * 1) Servir PDF do boleto
  * ---------------------------------------------------------------------- */
 if (($_GET['acao'] ?? '') === 'pdf') {
-    // Acesso público APENAS por token não-adivinhável (evita enumeração por id).
+    // Acesso por token não-adivinhável (preferido) OU por número da fatura
+    // (link direto do e-mail, sem exigir login).
     $token = $_GET['token'] ?? ($_GET['t'] ?? '');
-    $cobPdf = $token ? inter_get_cobranca_por_token($token) : null;
+    if ($token) {
+        $cobPdf = inter_get_cobranca_por_token($token);
+    } elseif (!empty($_GET['i']) || !empty($_GET['invoice'])) {
+        $cobPdf = inter_get_cobranca((int) ($_GET['i'] ?? $_GET['invoice']));
+    } else {
+        $cobPdf = null;
+    }
     if (!$cobPdf) {
         http_response_code(404);
         die('Boleto não encontrado.');
