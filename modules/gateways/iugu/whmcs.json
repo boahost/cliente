@@ -1,12 +1,12 @@
 {
-  "schema": "1.5",
+  "schema": "1.0",
   "type": "whmcs-gateways",
   "name": "iugu",
   "license": "proprietary",
   "category": "payments",
   "description": {
     "name": "Iugu - Boleto Bancário",
-    "tagline": "Permite emitir boletos bancários, PIX no Boleto e Cartão de Crédito. Versão 1.5",
+    "tagline": "Permite emitir boletos bancários, PIX no Boleto e Cartão de Crédito. Versão 2.0",
     "long": "Você poderá fornecer pagamentos via Boleto de forma simples e rápida.",
     "features": [
       "Retorno Automático;",
