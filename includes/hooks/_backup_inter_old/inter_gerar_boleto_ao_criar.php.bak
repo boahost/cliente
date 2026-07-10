@@ -92,14 +92,23 @@ add_hook('InvoiceCreationPreEmail', 1, function($vars) {
             return;
         }
         
-        // Verificar se já existe cobrança
-        $cobrancaExistente = Capsule::table('mod_inter_cobrancas')
-            ->where('invoiceid', $invoiceId)
-            ->first();
-        
-        if ($cobrancaExistente && !empty($cobrancaExistente->linha_digitavel)) {
-            logActivity("ℹ️ Hook Inter InvoiceCreationPreEmail: Fatura #{$invoiceId} - Cobrança já existe");
-            return; // Já foi gerada
+        // Verificar se já existe cobrança COM LOCK
+        try {
+            Capsule::beginTransaction();
+            $cobrancaExistente = Capsule::table('mod_inter_cobrancas')
+                ->where('invoiceid', $invoiceId)
+                ->lockForUpdate()
+                ->first();
+            Capsule::commit();
+            
+            if ($cobrancaExistente && !empty($cobrancaExistente->linha_digitavel)) {
+                logActivity("ℹ️ Hook Inter InvoiceCreationPreEmail: Fatura #{$invoiceId} - Cobrança já existe");
+                return; // Já foi gerada
+            }
+        } catch (Exception $e) {
+            Capsule::rollBack();
+            logActivity("⚠️ Hook Inter InvoiceCreationPreEmail: Erro no lock - " . $e->getMessage());
+            // Continuar mesmo com erro
         }
         
         logActivity("🔄 Hook Inter InvoiceCreationPreEmail: Gerando boleto ANTES do e-mail - Fatura #{$invoiceId}");
@@ -155,14 +164,23 @@ add_hook('InvoiceCreated', 1, function($vars) {
             return;
         }
         
-        // Verificar se já existe cobrança
-        $cobrancaExistente = Capsule::table('mod_inter_cobrancas')
-            ->where('invoiceid', $invoiceId)
-            ->first();
-        
-        if ($cobrancaExistente && !empty($cobrancaExistente->linha_digitavel)) {
-            logActivity("ℹ️ Hook Inter InvoiceCreated: Fatura #{$invoiceId} - Cobrança já existe");
-            return; // Já foi gerada
+        // Verificar se já existe cobrança COM LOCK
+        try {
+            Capsule::beginTransaction();
+            $cobrancaExistente = Capsule::table('mod_inter_cobrancas')
+                ->where('invoiceid', $invoiceId)
+                ->lockForUpdate()
+                ->first();
+            Capsule::commit();
+            
+            if ($cobrancaExistente && !empty($cobrancaExistente->linha_digitavel)) {
+                logActivity("ℹ️ Hook Inter InvoiceCreated: Fatura #{$invoiceId} - Cobrança já existe");
+                return; // Já foi gerada
+            }
+        } catch (Exception $e) {
+            Capsule::rollBack();
+            logActivity("⚠️ Hook Inter InvoiceCreated: Erro no lock - " . $e->getMessage());
+            // Continuar mesmo com erro
         }
         
         logActivity("🔄 Hook Inter InvoiceCreated: Gerando boleto (fallback) - Fatura #{$invoiceId}");
@@ -181,8 +199,17 @@ add_hook('InvoiceCreated', 1, function($vars) {
  * Este hook é disparado quando o e-mail é enviado (incluindo "Publicar e Enviar Email")
  */
 add_hook('EmailPreSend', -1, function($vars) {
-    // Processar apenas emails de fatura criada
-    if (!isset($vars['messagename']) || $vars['messagename'] !== 'Invoice Created') {
+    // Processar emails de fatura criada E também e-mails de atraso/lembrete
+    // Isso garante que faturas de atraso também tenham boleto gerado
+    $emailsPermitidos = [
+        'Invoice Created',
+        'Invoice Payment Reminder',
+        'First Overdue Invoice Notice',
+        'Second Overdue Invoice Notice',
+        'Third Overdue Invoice Notice',
+    ];
+    
+    if (!isset($vars['messagename']) || !in_array($vars['messagename'], $emailsPermitidos)) {
         return $vars;
     }
     
@@ -218,14 +245,23 @@ add_hook('EmailPreSend', -1, function($vars) {
             return $vars;
         }
         
-        // Verificar se já existe cobrança
-        $cobrancaExistente = Capsule::table('mod_inter_cobrancas')
-            ->where('invoiceid', $invoiceId)
-            ->first();
-        
-        if ($cobrancaExistente && !empty($cobrancaExistente->linha_digitavel)) {
-            logActivity("ℹ️ Hook Inter EmailPreSend: Fatura #{$invoiceId} - Cobrança já existe");
-            return $vars; // Já foi gerada
+        // Verificar se já existe cobrança COM LOCK
+        try {
+            Capsule::beginTransaction();
+            $cobrancaExistente = Capsule::table('mod_inter_cobrancas')
+                ->where('invoiceid', $invoiceId)
+                ->lockForUpdate()
+                ->first();
+            Capsule::commit();
+            
+            if ($cobrancaExistente && !empty($cobrancaExistente->linha_digitavel)) {
+                logActivity("ℹ️ Hook Inter EmailPreSend: Fatura #{$invoiceId} - Cobrança já existe");
+                return $vars; // Já foi gerada
+            }
+        } catch (Exception $e) {
+            Capsule::rollBack();
+            logActivity("⚠️ Hook Inter EmailPreSend: Erro no lock - " . $e->getMessage());
+            // Continuar mesmo com erro
         }
         
         // Se não existe ou não tem linha digitável, gerar agora
@@ -278,14 +314,37 @@ function inter_gerar_boleto_para_fatura($invoiceId, $invoice = null) {
             return false;
         }
         
-        // Verificar se já existe cobrança
-        $cobrancaExistente = Capsule::table('mod_inter_cobrancas')
-            ->where('invoiceid', $invoiceId)
-            ->first();
-        
-        if ($cobrancaExistente) {
-            logActivity("ℹ️ Inter Gerar Boleto: Fatura #{$invoiceId} - Cobrança já existe");
-            return true;
+        // Verificar se já existe cobrança COM LOCK para evitar race condition
+        $cobrancaExistente = null;
+        try {
+            Capsule::beginTransaction();
+            
+            // Usar lock para evitar que dois processos criem a mesma cobrança
+            $cobrancaExistente = Capsule::table('mod_inter_cobrancas')
+                ->where('invoiceid', $invoiceId)
+                ->lockForUpdate()
+                ->first();
+            
+            if ($cobrancaExistente) {
+                // Se já existe mas não tem linha digitável, considerar como não existente
+                if (!empty($cobrancaExistente->linha_digitavel)) {
+                    Capsule::commit();
+                    logActivity("ℹ️ Inter Gerar Boleto: Fatura #{$invoiceId} - Cobrança já existe");
+                    return true;
+                } else {
+                    // Existe mas está incompleta - deletar e recriar
+                    Capsule::table('mod_inter_cobrancas')
+                        ->where('invoiceid', $invoiceId)
+                        ->delete();
+                    logActivity("🔄 Inter Gerar Boleto: Fatura #{$invoiceId} - Cobrança incompleta, recriando...");
+                }
+            }
+            
+            Capsule::commit();
+        } catch (Exception $e) {
+            Capsule::rollBack();
+            logActivity("⚠️ Inter Gerar Boleto: Erro no lock - " . $e->getMessage());
+            // Continuar mesmo com erro no lock
         }
         
         // Buscar configurações do gateway
@@ -346,16 +405,43 @@ function inter_gerar_boleto_para_fatura($invoiceId, $invoice = null) {
             }
         }
         
-        // Chamar função de geração do boleto
-        $resultado = inter_gerar_cobranca_silencioso($params);
+        // Chamar função de geração do boleto COM RETRY
+        $maxTentativas = 2;
+        $tentativa = 0;
+        $resultado = null;
         
-        if ($resultado['success']) {
-            logActivity("✅ Inter Gerar Boleto: Boleto gerado com sucesso - Fatura #{$invoiceId}");
-            return true;
-        } else {
-            logActivity("❌ Inter Gerar Boleto: Erro - {$resultado['error']}");
-            return false;
+        while ($tentativa < $maxTentativas) {
+            $tentativa++;
+            
+            if ($tentativa > 1) {
+                logActivity("🔄 Inter Gerar Boleto: Retry #{$tentativa} para fatura #{$invoiceId}...");
+                sleep(2); // Aguardar 2 segundos antes do retry
+            }
+            
+            $resultado = inter_gerar_cobranca_silencioso($params);
+            
+            if ($resultado['success']) {
+                logActivity("✅ Inter Gerar Boleto: Boleto gerado com sucesso - Fatura #{$invoiceId}" . ($tentativa > 1 ? " (na tentativa {$tentativa})" : ""));
+                return true;
+            } else {
+                // Se erro não recuperável, não tentar novamente
+                $error = $resultado['error'] ?? '';
+                if (stripos($error, 'CPF/CNPJ não encontrado') !== false || 
+                    stripos($error, 'não autorizado') !== false ||
+                    stripos($error, '400') !== false) {
+                    logActivity("❌ Inter Gerar Boleto: Erro não recuperável - {$error}");
+                    break;
+                }
+                
+                if ($tentativa < $maxTentativas) {
+                    logActivity("⚠️ Inter Gerar Boleto: Erro recuperável - {$error}, tentando novamente...");
+                } else {
+                    logActivity("❌ Inter Gerar Boleto: Erro após {$maxTentativas} tentativas - {$error}");
+                }
+            }
         }
+        
+        return false;
         
     } catch (Exception $e) {
         logActivity("❌ Inter Gerar Boleto: Exception - " . $e->getMessage());
@@ -488,15 +574,15 @@ function inter_gerar_cobranca_silencioso($params) {
                 'tipoPessoa' => $tipoPessoa,
                 'nome' => $nomePagador,
                 'email' => $params['clientdetails']['email'] ?? '',
-                'telefone' => $telefone,
-                'ddd' => $ddd,
-                'endereco' => $params['clientdetails']['address1'] ?? 'Endereço não informado',
-                'numero' => $numero,
+                'telefone' => $telefone ?? '99372189',
+                'ddd' => $ddd ?? '65',
+                'endereco' => $params['clientdetails']['address1'] ?? 'Rua 13 de junho',
+                'numero' => $numero ?? '895',
                 'complemento' => $params['clientdetails']['address2'] ?? '',
                 'bairro' => $params['clientdetails']['address2'] ?? 'Centro',
-                'cidade' => $params['clientdetails']['city'] ?? 'Cidade',
-                'uf' => strtoupper(substr($params['clientdetails']['state'] ?? 'MG', 0, 2)),
-                'cep' => $cep
+                'cidade' => $params['clientdetails']['city'] ?? 'Cuiabá',
+                'uf' => strtoupper(substr($params['clientdetails']['state'] ?? 'MT', 0, 2)),
+                'cep' => $cep ?? '78020000'
             ],
             'formasRecebimento' => ['BOLETO', 'PIX']
         ];
@@ -549,15 +635,65 @@ function inter_gerar_cobranca_silencioso($params) {
         
         $scope = 'boleto-cobranca.write';
         
-        // Criar cobrança
+        // RATE LIMITING BÁSICO - Respeitar limite da API (5 req/min para write)
+        $rateLimitFile = sys_get_temp_dir() . '/inter_rate_limit_' . date('Y-m-d-H-i') . '.txt';
+        $lastRequestTime = 0;
+        
+        if (file_exists($rateLimitFile)) {
+            $lastRequestTime = (float)file_get_contents($rateLimitFile);
+        }
+        
+        $timeSinceLastRequest = microtime(true) - $lastRequestTime;
+        $minInterval = 12; // 60 segundos / 5 requisições = 12 segundos entre requisições
+        
+        if ($timeSinceLastRequest < $minInterval && $lastRequestTime > 0) {
+            $waitTime = $minInterval - $timeSinceLastRequest;
+            logActivity("⏳ Função Gerar: Rate limiting - Aguardando " . round($waitTime, 1) . " segundos...");
+            usleep($waitTime * 1000000); // Converter para microsegundos
+        }
+        
+        // Atualizar timestamp da última requisição
+        file_put_contents($rateLimitFile, microtime(true));
+        
+        // Criar cobrança COM RETRY RÁPIDO
         logActivity("🔧 Função Gerar: Enviando requisição para API Inter...");
         logActivity("📤 DEBUG PAYLOAD: " . json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
         
-        $response = $oauth->makeRequest('/cobranca/v3/cobrancas', 'POST', $payload, $scope, $contaCorrente);
+        $response = null;
+        $maxTentativas = 2; // 1 tentativa inicial + 1 retry
+        $tentativa = 0;
         
-        logActivity("📥 DEBUG RESPONSE: " . json_encode($response, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+        while ($tentativa < $maxTentativas) {
+            $tentativa++;
+            
+            if ($tentativa > 1) {
+                logActivity("🔄 Função Gerar: Retry #{$tentativa} - Aguardando 2 segundos...");
+                sleep(2); // Aguardar 2 segundos antes do retry
+            }
+            
+            $response = $oauth->makeRequest('/cobranca/v3/cobrancas', 'POST', $payload, $scope, $contaCorrente);
+            
+            logActivity("📥 DEBUG RESPONSE (Tentativa {$tentativa}): " . json_encode($response, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+            
+            // Se sucesso, sair do loop
+            if ($response['success']) {
+                break;
+            }
+            
+            // Se erro não recuperável (400, 401, 403), não tentar novamente
+            $httpCode = $response['http_code'] ?? 0;
+            if (in_array($httpCode, [400, 401, 403, 404])) {
+                logActivity("⚠️ Função Gerar: Erro não recuperável (HTTP {$httpCode}), não tentando novamente");
+                break;
+            }
+            
+            // Se timeout ou erro 500/503, tentar novamente
+            if ($tentativa < $maxTentativas) {
+                logActivity("⚠️ Função Gerar: Erro recuperável (HTTP {$httpCode}), tentando novamente...");
+            }
+        }
         
-        if (!$response['success']) {
+        if (!$response || !$response['success']) {
             $errorMsg = $response['error'] ?? 'Erro desconhecido';
             $errorDetails = isset($response['data']) ? json_encode($response['data'], JSON_UNESCAPED_UNICODE) : '';
             
@@ -588,9 +724,9 @@ function inter_gerar_cobranca_silencioso($params) {
             return ['success' => false, 'error' => 'Código de solicitação não retornado'];
         }
         
-        // AGUARDAR PROCESSAMENTO DA API (5 segundos)
-        logActivity("⏳ Função Gerar: Aguardando 5 segundos para API processar a cobrança...");
-        sleep(5);
+        // AGUARDAR PROCESSAMENTO DA API (reduzido para 1-2 segundos)
+        logActivity("⏳ Função Gerar: Aguardando 2 segundos para API processar a cobrança...");
+        sleep(2);
         
         // CRIAR NOVO OBJETO OAUTH COM ESCOPO DE LEITURA
         // (Não podemos reutilizar o token anterior que era de escopo 'write')
@@ -636,41 +772,61 @@ function inter_gerar_cobranca_silencioso($params) {
             logActivity("📥 Resposta completa: " . json_encode($detalhesResponse, JSON_UNESCAPED_UNICODE));
         }
         
-        // BUSCAR PDF DO BOLETO
-        logActivity("🔧 Função Gerar: Buscando PDF do boleto...");
-        $pdfResponse = $oauthRead->makeRequest(
-            "/cobranca/v3/cobrancas/{$codigoSolicitacao}/pdf",
-            'GET',
-            null,
-            'boleto-cobranca.read pix.read',
-            $contaCorrente
-        );
-        
+        // NÃO BUSCAR PDF IMEDIATAMENTE - será feito em background depois
+        // Isso acelera o processamento e evita timeout
         $pdfBase64 = null;
-        if ($pdfResponse['success'] && !empty($pdfResponse['data']['pdf'])) {
-            $pdfBase64 = $pdfResponse['data']['pdf'];
-            logActivity("✅ Função Gerar: PDF obtido (" . strlen($pdfBase64) . " chars)");
-        } else {
-            logActivity("⚠️ Função Gerar: Erro ao buscar PDF - HTTP " . ($pdfResponse['http_code'] ?? 'N/A') . " - " . ($pdfResponse['error'] ?? 'Desconhecido'));
-        }
+        logActivity("ℹ️ Função Gerar: PDF será buscado em background depois (para acelerar processamento)");
         
-        // Salvar no banco
+        // Salvar no banco COM LOCK para evitar duplicação
         logActivity("🔧 Função Gerar: Salvando no banco de dados...");
-        Capsule::table('mod_inter_cobrancas')->insert([
-            'invoiceid' => $invoiceid,
-            'codigo_solicitacao' => $codigoSolicitacao,
-            'nosso_numero' => $nossoNumero,
-            'linha_digitavel' => $linhaDigitavel,
-            'qr_code' => $pixCopiaECola,
-            'pdf_base64' => $pdfBase64,
-            'status' => 'EMITIDO',
-            'valor' => $amount,
-            'data_vencimento' => $dataVencimento,
-            'created_at' => date('Y-m-d H:i:s'),
-            'updated_at' => date('Y-m-d H:i:s')
-        ]);
-        
-        logActivity("✅ Função Gerar: Dados salvos no banco com sucesso!");
+        try {
+            Capsule::beginTransaction();
+            
+            // Verificar novamente com lock antes de inserir
+            $existeAgora = Capsule::table('mod_inter_cobrancas')
+                ->where('invoiceid', $invoiceid)
+                ->lockForUpdate()
+                ->first();
+            
+            if ($existeAgora) {
+                // Se já existe, atualizar ao invés de inserir
+                Capsule::table('mod_inter_cobrancas')
+                    ->where('invoiceid', $invoiceid)
+                    ->update([
+                        'codigo_solicitacao' => $codigoSolicitacao,
+                        'nosso_numero' => $nossoNumero,
+                        'linha_digitavel' => $linhaDigitavel,
+                        'qr_code' => $pixCopiaECola,
+                        'status' => 'EMITIDO',
+                        'valor' => $amount,
+                        'data_vencimento' => $dataVencimento,
+                        'updated_at' => date('Y-m-d H:i:s')
+                    ]);
+                logActivity("✅ Função Gerar: Dados atualizados no banco (já existia)");
+            } else {
+                // Inserir novo
+                Capsule::table('mod_inter_cobrancas')->insert([
+                    'invoiceid' => $invoiceid,
+                    'codigo_solicitacao' => $codigoSolicitacao,
+                    'nosso_numero' => $nossoNumero,
+                    'linha_digitavel' => $linhaDigitavel,
+                    'qr_code' => $pixCopiaECola,
+                    'pdf_base64' => $pdfBase64,
+                    'status' => 'EMITIDO',
+                    'valor' => $amount,
+                    'data_vencimento' => $dataVencimento,
+                    'created_at' => date('Y-m-d H:i:s'),
+                    'updated_at' => date('Y-m-d H:i:s')
+                ]);
+                logActivity("✅ Função Gerar: Dados salvos no banco com sucesso!");
+            }
+            
+            Capsule::commit();
+        } catch (Exception $e) {
+            Capsule::rollBack();
+            logActivity("❌ Função Gerar: Erro ao salvar no banco - " . $e->getMessage());
+            throw $e;
+        }
         
         // Voltar ao diretório original
         chdir($oldDir);

@@ -1,0 +1,232 @@
+<?php
+/**
+ * Script de Background para buscar PDFs de boletos do Banco Inter
+ * 
+ * Este script deve ser executado via cron a cada 5-10 minutos
+ * Busca PDFs de cobranças que foram criadas mas ainda não têm PDF
+ * 
+ * Adicionar ao crontab:
+ * A cada 5 minutos: /5 * * * * /usr/bin/php /caminho/para/cron_buscar_pdfs_inter.php
+ */
+
+// Carregar configuration.php PRIMEIRO para ter as variáveis
+require_once __DIR__ . '/configuration.php';
+
+// Permitir acesso direto ANTES de carregar init.php
+define('INTER_OAUTH_ALLOW_DIRECT', true);
+
+// Carregar init.php do WHMCS
+require_once __DIR__ . '/init.php';
+require_once __DIR__ . '/modules/gateways/inter/lib/InterOAuth.php';
+
+use WHMCS\Database\Capsule;
+
+// Carregar credenciais - tentar de várias fontes
+$inter_cliente_id = $inter_cliente_id ?? $GLOBALS['inter_cliente_id'] ?? '';
+$inter_secret = $inter_secret ?? $GLOBALS['inter_secret'] ?? '';
+$inter_sandbox = $inter_sandbox ?? $GLOBALS['inter_sandbox'] ?? false;
+$inter_certificado_path = $inter_certificado_path ?? $GLOBALS['inter_certificado_path'] ?? '';
+$inter_chave_path = $inter_chave_path ?? $GLOBALS['inter_chave_path'] ?? '';
+
+if (empty($inter_cliente_id) || empty($inter_secret)) {
+    // Tentar ler diretamente do arquivo configuration.php
+    $configContent = file_get_contents(__DIR__ . '/configuration.php');
+    if (preg_match('/\$inter_cliente_id\s*=\s*["\']([^"\']+)["\']/', $configContent, $matches)) {
+        $inter_cliente_id = $matches[1];
+    }
+    if (preg_match('/\$inter_secret\s*=\s*["\']([^"\']+)["\']/', $configContent, $matches)) {
+        $inter_secret = $matches[1];
+    }
+    if (preg_match('/\$inter_sandbox\s*=\s*(true|false)/', $configContent, $matches)) {
+        $inter_sandbox = ($matches[1] === 'true');
+    }
+    if (preg_match('/\$inter_certificado_path\s*=\s*["\']([^"\']+)["\']/', $configContent, $matches)) {
+        $inter_certificado_path = $matches[1];
+    }
+    if (preg_match('/\$inter_chave_path\s*=\s*["\']([^"\']+)["\']/', $configContent, $matches)) {
+        $inter_chave_path = $matches[1];
+    }
+}
+
+if (empty($inter_cliente_id) || empty($inter_secret)) {
+    if (function_exists('logActivity')) {
+        logActivity("❌ Cron Buscar PDFs Inter: Credenciais não encontradas");
+    } else {
+        error_log("❌ Cron Buscar PDFs Inter: Credenciais não encontradas");
+    }
+    exit(1);
+}
+
+try {
+    // Buscar cobranças que não têm PDF ainda
+    $cobrancasSemPdf = Capsule::table('mod_inter_cobrancas')
+        ->whereNotNull('codigo_solicitacao')
+        ->where(function($query) {
+            $query->whereNull('pdf_base64')
+                  ->orWhere('pdf_base64', '');
+        })
+        ->where('status', '!=', 'PAGO') // Não buscar PDF de faturas já pagas
+        ->where('created_at', '>', date('Y-m-d H:i:s', strtotime('-7 days'))) // Apenas últimas 7 dias
+        ->orderBy('created_at', 'ASC')
+        ->limit(10) // Processar no máximo 10 por execução
+        ->get();
+    
+    if ($cobrancasSemPdf->isEmpty()) {
+        // Nenhuma cobrança sem PDF
+        $msg = "ℹ️ Cron Buscar PDFs Inter: Nenhuma cobrança sem PDF encontrada";
+        if (function_exists('logActivity')) {
+            logActivity($msg);
+        }
+        // Se executado via CLI, mostrar mensagem
+        if (php_sapi_name() === 'cli') {
+            echo $msg . "\n";
+        }
+        exit(0);
+    }
+    
+    $msg = "🔄 Cron Buscar PDFs Inter: Processando " . count($cobrancasSemPdf) . " cobrança(s) sem PDF";
+    if (function_exists('logActivity')) {
+        logActivity($msg);
+    }
+    if (php_sapi_name() === 'cli') {
+        echo $msg . "\n";
+    }
+    
+    // Inicializar OAuth
+    // Usar caminhos absolutos baseados em __DIR__ para funcionar via cron
+    $baseDir = __DIR__;
+    
+    // Lista de possíveis locais dos certificados (em ordem de prioridade)
+    $possibleCertPaths = [
+        $baseDir . "/Inter API_Certificado.crt",  // Raiz do WHMCS
+        $inter_certificado_path,                  // Do configuration.php (caminho absoluto)
+        $baseDir . "/cliente/Inter API_Certificado.crt",  // Diretório cliente/
+        (defined('ROOTDIR') ? ROOTDIR . "/Inter API_Certificado.crt" : null),
+    ];
+    
+    $possibleKeyPaths = [
+        $baseDir . "/Inter API_Chave.key",  // Raiz do WHMCS
+        $inter_chave_path,                   // Do configuration.php (caminho absoluto)
+        $baseDir . "/cliente/Inter API_Chave.key",  // Diretório cliente/
+        (defined('ROOTDIR') ? ROOTDIR . "/Inter API_Chave.key" : null),
+    ];
+    
+    // Encontrar certificado
+    $cert_file = null;
+    foreach ($possibleCertPaths as $path) {
+        if ($path && file_exists($path)) {
+            $cert_file = $path;
+            break;
+        }
+    }
+    
+    // Encontrar chave
+    $key_file = null;
+    foreach ($possibleKeyPaths as $path) {
+        if ($path && file_exists($path)) {
+            $key_file = $path;
+            break;
+        }
+    }
+    
+    // Verificar se os arquivos existem antes de usar
+    if (!file_exists($cert_file) || !file_exists($key_file)) {
+        $errorMsg = "❌ Cron Buscar PDFs Inter: Certificados não encontrados. Cert: " . ($cert_file ?? 'N/A') . " | Key: " . ($key_file ?? 'N/A');
+        if (function_exists('logActivity')) {
+            logActivity($errorMsg);
+        }
+        if (php_sapi_name() === 'cli') {
+            echo $errorMsg . "\n";
+        }
+        exit(1);
+    }
+    
+    $oauth = new InterOAuth(
+        $inter_cliente_id,
+        $inter_secret,
+        $inter_sandbox,
+        $cert_file,
+        $key_file
+    );
+    
+    $sucesso = 0;
+    $falhas = 0;
+    
+    foreach ($cobrancasSemPdf as $cobranca) {
+        try {
+            // Rate limiting - 10 req/min para read
+            $minInterval = 6; // 60 segundos / 10 requisições = 6 segundos
+            static $lastRequestTime = 0;
+            $timeSinceLastRequest = microtime(true) - $lastRequestTime;
+            
+            if ($timeSinceLastRequest < $minInterval && $lastRequestTime > 0) {
+                $waitTime = $minInterval - $timeSinceLastRequest;
+                usleep($waitTime * 1000000);
+            }
+            $lastRequestTime = microtime(true);
+            
+            // Buscar PDF
+            $contaCorrente = null; // Adicionar se necessário
+            
+            $pdfResponse = $oauth->makeRequest(
+                "/cobranca/v3/cobrancas/{$cobranca->codigo_solicitacao}/pdf",
+                'GET',
+                null,
+                'boleto-cobranca.read',
+                $contaCorrente
+            );
+            
+            if ($pdfResponse['success'] && !empty($pdfResponse['data']['pdf'])) {
+                $pdfBase64 = $pdfResponse['data']['pdf'];
+                
+                // Atualizar no banco
+                Capsule::table('mod_inter_cobrancas')
+                    ->where('id', $cobranca->id)
+                    ->update([
+                        'pdf_base64' => $pdfBase64,
+                        'updated_at' => date('Y-m-d H:i:s')
+                    ]);
+                
+                logActivity("✅ Cron Buscar PDFs Inter: PDF obtido para fatura #{$cobranca->invoiceid}");
+                $sucesso++;
+            } else {
+                $httpCode = $pdfResponse['http_code'] ?? 'N/A';
+                $error = $pdfResponse['error'] ?? 'Desconhecido';
+                
+                // Se 404, pode ser que ainda não esteja disponível - não é erro crítico
+                if ($httpCode == 404) {
+                    logActivity("ℹ️ Cron Buscar PDFs Inter: PDF ainda não disponível para fatura #{$cobranca->invoiceid} (HTTP 404)");
+                } else {
+                    logActivity("⚠️ Cron Buscar PDFs Inter: Erro ao buscar PDF para fatura #{$cobranca->invoiceid} - HTTP {$httpCode}: {$error}");
+                    $falhas++;
+                }
+            }
+            
+        } catch (Exception $e) {
+            logActivity("❌ Cron Buscar PDFs Inter: Exception ao processar fatura #{$cobranca->invoiceid} - " . $e->getMessage());
+            $falhas++;
+        }
+    }
+    
+    $msg = "✅ Cron Buscar PDFs Inter: Concluído - {$sucesso} sucesso(s), {$falhas} falha(s)";
+    if (function_exists('logActivity')) {
+        logActivity($msg);
+    }
+    if (php_sapi_name() === 'cli') {
+        echo $msg . "\n";
+    }
+    
+} catch (Exception $e) {
+    $errorMsg = "❌ Cron Buscar PDFs Inter: Exception geral - " . $e->getMessage();
+    if (function_exists('logActivity')) {
+        logActivity($errorMsg);
+    }
+    if (php_sapi_name() === 'cli') {
+        echo $errorMsg . "\n";
+        echo "Stack trace:\n" . $e->getTraceAsString() . "\n";
+    }
+    exit(1);
+}
+
+exit(0);
+

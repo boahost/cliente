@@ -1,0 +1,236 @@
+<?php
+/**
+ * Renderiza o boleto Banco Inter DENTRO do objeto $pdf (TCPDF) do WHMCS.
+ *
+ * Incluído por templates/<tema>/invoicepdf.tpl quando a fatura é do gateway
+ * "inter" e está Unpaid. Assim o PDF da fatura (download e ANEXO do e-mail)
+ * passa a ser o próprio boleto — usando o mecanismo nativo do WHMCS
+ * (sem echo/exit), o que garante o anexo no e-mail.
+ *
+ * Contexto (variáveis em escopo, vindas do WHMCS): $pdf, $invoiceid, $status,
+ * $paymentmodule, $pdfFont, $CONFIG.
+ */
+
+if (!defined("WHMCS")) {
+    die("This file cannot be accessed directly");
+}
+
+use WHMCS\Database\Capsule;
+
+require_once __DIR__ . '/functions.php';
+
+$cob = inter_get_cobranca($invoiceid);
+
+// Emissão assíncrona: se ainda não veio a linha digitável, tenta atualizar 1x.
+if ($cob && empty($cob->linha_digitavel) && !empty($cob->codigo_solicitacao)
+    && !inter_status_final($cob->status)) {
+    inter_atualizar_dados_cobranca($invoiceid, $cob->codigo_solicitacao);
+    $cob = inter_get_cobranca($invoiceid);
+}
+
+// Sem boleto pronto (linha digitável) -> cai no PDF nativo da fatura.
+if (!$cob || empty($cob->linha_digitavel)) {
+    include ROOTDIR . '/templates/' . $CONFIG['Template'] . '/invoicepdf_nativo.tpl';
+    return;
+}
+
+$invoice = Capsule::table('tblinvoices')->where('id', $invoiceid)->first();
+$client  = $invoice ? Capsule::table('tblclients')->where('id', $invoice->userid)->first() : null;
+$itens   = Capsule::table('tblinvoiceitems')->where('invoiceid', $invoiceid)->get();
+
+$settings   = inter_settings();
+$benefNome  = inter_beneficiario_nome($settings);                       // nome que vem do boleto
+$benefLinha2 = ($settings['beneficiario2'] ?? '') ?: 'BOAHOST SOLUÇÕES PARA INTERNET';
+
+$font    = isset($pdfFont) && $pdfFont ? $pdfFont : 'helvetica';
+$laranja = [255, 122, 0];
+$cinzaBg = [245, 245, 245];
+$cinzaLn = [210, 210, 210];
+
+$moeda = function ($v) {
+    return 'R$ ' . number_format((float) $v, 2, ',', '.');
+};
+
+// Larguras úteis
+$mLeft  = 15;
+$mRight = 15;
+$largura = 210 - $mLeft - $mRight; // A4 = 210mm
+
+$pdf->SetMargins($mLeft, 12, $mRight);
+$pdf->SetAutoPageBreak(true, 15);
+$pdf->SetY(12);
+$pdf->SetTextColor(0, 0, 0);
+$pdf->SetDrawColor($cinzaLn[0], $cinzaLn[1], $cinzaLn[2]);
+
+/* ---------------------------------------------------------------- CABEÇALHO */
+$logo = null;
+foreach ([__DIR__ . '/logo.png', ROOTDIR . '/assets/img/logo.png', ROOTDIR . '/assets/img/logo.jpg'] as $l) {
+    if (file_exists($l)) {
+        $logo = $l;
+        break;
+    }
+}
+$yTop = $pdf->GetY();
+if ($logo) {
+    $pdf->Image($logo, $mLeft, $yTop + 2, 52, 0, '', '', 'T');
+}
+$pdf->SetFont($font, 'B', 15);
+$pdf->SetXY($mLeft, $yTop + 2);
+$pdf->Cell($largura, 8, 'Fatura #' . ($invoice->invoicenum ?: $invoiceid), 0, 1, 'R');
+$pdf->SetFont($font, '', 9);
+$pdf->SetTextColor(120, 120, 120);
+$pdf->SetX($mLeft);
+$pdf->Cell($largura, 5, ($CONFIG['CompanyName'] ?? 'Boahost'), 0, 1, 'R');
+$pdf->SetTextColor(0, 0, 0);
+
+$pdf->SetY(max($pdf->GetY(), $yTop + 20));
+$pdf->Ln(3);
+
+/* -------------------------------------------------- BENEFICIÁRIO x PAGADOR */
+$colW = $largura / 2;
+$yBox = $pdf->GetY();
+
+// Beneficiário
+$pdf->SetFont($font, 'B', 9);
+$pdf->SetTextColor(120, 120, 120);
+$pdf->SetXY($mLeft, $yBox);
+$pdf->Cell($colW - 4, 5, 'BENEFICIÁRIO', 0, 2, 'L');
+$pdf->SetTextColor(0, 0, 0);
+$pdf->SetFont($font, 'B', 10);
+$pdf->Cell($colW - 4, 5, $benefNome, 0, 2, 'L');
+if ($benefLinha2 !== '') {
+    $pdf->SetFont($font, '', 9);
+    $pdf->Cell($colW - 4, 4, $benefLinha2, 0, 2, 'L');
+}
+$pdf->SetFont($font, '', 8);
+if (!empty($CONFIG['TaxID'])) {
+    $pdf->Cell($colW - 4, 4, 'CNPJ/CPF: ' . $CONFIG['TaxID'], 0, 2, 'L');
+}
+$endEmp = trim(($CONFIG['Address1'] ?? '') . ' ' . ($CONFIG['Address2'] ?? ''));
+if ($endEmp) {
+    $pdf->MultiCell($colW - 4, 4, $endEmp, 0, 'L');
+}
+$yEndBenef = $pdf->GetY();
+
+// Pagador
+$nome = $client ? trim(($client->firstname ?? '') . ' ' . ($client->lastname ?? '')) : '';
+if ($client && !empty($client->companyname)) {
+    $nome = $client->companyname . ' (' . $nome . ')';
+}
+$doc = $client ? inter_get_cpf_cnpj($client->id) : null;
+$pdf->SetFont($font, 'B', 9);
+$pdf->SetTextColor(120, 120, 120);
+$pdf->SetXY($mLeft + $colW, $yBox);
+$pdf->Cell($colW, 5, 'PAGADOR', 0, 2, 'L');
+$pdf->SetTextColor(0, 0, 0);
+$pdf->SetFont($font, 'B', 10);
+$pdf->SetX($mLeft + $colW);
+$pdf->Cell($colW, 5, $nome ?: '-', 0, 2, 'L');
+$pdf->SetFont($font, '', 8);
+if ($doc) {
+    $pdf->SetX($mLeft + $colW);
+    $pdf->Cell($colW, 4, 'CPF/CNPJ: ' . $doc, 0, 2, 'L');
+}
+if ($client) {
+    $endCli = trim(($client->address1 ?? '') . ', ' . ($client->city ?? '') . ' - ' . ($client->state ?? '') . ' ' . ($client->postcode ?? ''));
+    $pdf->SetX($mLeft + $colW);
+    $pdf->MultiCell($colW, 4, trim($endCli, ', -'), 0, 'L');
+}
+
+$pdf->SetY(max($yEndBenef, $pdf->GetY()) + 3);
+
+/* ----------------------------------------------------- TABELA DE RESUMO */
+$col = $largura / 4;
+$pdf->SetFillColor($cinzaBg[0], $cinzaBg[1], $cinzaBg[2]);
+$pdf->SetFont($font, 'B', 8);
+$pdf->SetTextColor(120, 120, 120);
+$pdf->Cell($col, 5, 'FATURA', 'LTB', 0, 'L', true);
+$pdf->Cell($col, 5, 'EMISSÃO', 'TB', 0, 'L', true);
+$pdf->Cell($col, 5, 'VENCIMENTO', 'TB', 0, 'L', true);
+$pdf->Cell($col, 5, 'VALOR', 'RTB', 1, 'L', true);
+$pdf->SetTextColor(0, 0, 0);
+$pdf->SetFont($font, '', 10);
+$emiss = !empty($invoice->date) ? date('d/m/Y', strtotime($invoice->date)) : '-';
+$venc  = !empty($cob->data_vencimento) ? date('d/m/Y', strtotime($cob->data_vencimento)) : '-';
+$pdf->Cell($col, 7, '#' . ($invoice->invoicenum ?: $invoiceid), 'LB', 0, 'L');
+$pdf->Cell($col, 7, $emiss, 'B', 0, 'L');
+$pdf->Cell($col, 7, $venc, 'B', 0, 'L');
+$pdf->SetFont($font, 'B', 10);
+$pdf->Cell($col, 7, $moeda($cob->valor ?: $invoice->total), 'RB', 1, 'L');
+$pdf->Ln(4);
+
+/* ---------------------------------------------------------- ITENS DA FATURA */
+$pdf->SetFont($font, 'B', 9);
+$pdf->SetTextColor(120, 120, 120);
+$pdf->Cell($largura, 5, 'DESCRIÇÃO DOS ITENS', 0, 1, 'L');
+$pdf->SetTextColor(0, 0, 0);
+$pdf->SetDrawColor($cinzaLn[0], $cinzaLn[1], $cinzaLn[2]);
+$pdf->SetFont($font, '', 9);
+$wDesc = $largura - 40;
+foreach ($itens as $it) {
+    $desc = trim($it->description);
+    if ($desc === '') {
+        continue;
+    }
+    $y0 = $pdf->GetY();
+    $pdf->MultiCell($wDesc, 6, $desc, 'B', 'L', false, 0);
+    $pdf->SetXY($mLeft + $wDesc, $y0);
+    $pdf->MultiCell(40, 6, $moeda($it->amount), 'B', 'R');
+}
+$pdf->SetFont($font, 'B', 10);
+$pdf->Cell($wDesc, 7, 'TOTAL', 0, 0, 'R');
+$pdf->Cell(40, 7, $moeda($cob->valor ?: $invoice->total), 0, 1, 'R');
+$pdf->Ln(3);
+
+/* -------------------------------------------------------------- INSTRUÇÕES */
+$pdf->SetFillColor($cinzaBg[0], $cinzaBg[1], $cinzaBg[2]);
+$pdf->SetFont($font, 'B', 9);
+$pdf->Cell($largura, 6, 'COMO PAGAR', 0, 1, 'L', true);
+$pdf->SetFont($font, '', 8.5);
+$pdf->MultiCell($largura, 4.5,
+    "• Pelo app/internet banking do seu banco: leia o código de barras abaixo ou use a linha digitável.\n"
+    . "• Por PIX (aprovação imediata): escaneie o QR Code ou use o \"PIX Copia e Cola\".\n"
+    . "• Após o vencimento pode haver acréscimo de multa e juros.", 0, 'L');
+$pdf->Ln(2);
+
+/* --------------------------------------------------------- CÓDIGO DE BARRAS */
+$barras = inter_linha_para_barras($cob->linha_digitavel);
+if ($barras) {
+    $estilo = ['position' => 'C', 'border' => false, 'padding' => 0, 'fgcolor' => [0, 0, 0], 'bgcolor' => false, 'text' => false];
+    $pdf->write1DBarcode($barras, 'I25', $mLeft, $pdf->GetY(), $largura, 17, 0.4, $estilo, 'N');
+    $pdf->Ln(19);
+}
+$pdf->SetFont($font, 'B', 8);
+$pdf->SetTextColor(120, 120, 120);
+$pdf->Cell($largura, 4, 'LINHA DIGITÁVEL', 0, 1, 'L');
+$pdf->SetTextColor(0, 0, 0);
+$pdf->SetFont('courier', 'B', 12);
+$pdf->MultiCell($largura, 6, $cob->linha_digitavel, 0, 'L');
+$pdf->Ln(3);
+
+/* --------------------------------------------------------------------- PIX */
+if (!empty($cob->qr_code)) {
+    $pdf->SetFillColor($cinzaBg[0], $cinzaBg[1], $cinzaBg[2]);
+    $pdf->SetFont($font, 'B', 9);
+    $pdf->Cell($largura, 6, 'PAGUE VIA PIX  —  RECEBIMENTO INSTANTÂNEO', 0, 1, 'L', true);
+    $pdf->Ln(2);
+
+    $yPix = $pdf->GetY();
+    $estiloQr = ['border' => false, 'padding' => 1, 'fgcolor' => [0, 0, 0], 'bgcolor' => [255, 255, 255]];
+    $pdf->write2DBarcode($cob->qr_code, 'QRCODE,M', $mLeft, $yPix, 38, 38, $estiloQr);
+
+    $pdf->SetXY($mLeft + 44, $yPix);
+    $pdf->SetFont($font, '', 8.5);
+    $pdf->MultiCell($largura - 44, 4.5, 'Abra o app do seu banco, escolha PIX e escaneie o QR Code ao lado, ou copie o código abaixo:', 0, 'L');
+    $pdf->SetX($mLeft + 44);
+    $pdf->SetFont('courier', '', 6.5);
+    $pdf->MultiCell($largura - 44, 3.2, $cob->qr_code, 1, 'L');
+    $pdf->SetY(max($pdf->GetY(), $yPix + 40));
+}
+
+/* ------------------------------------------------------------------ RODAPÉ */
+$pdf->Ln(3);
+$pdf->SetFont($font, 'I', 7.5);
+$pdf->SetTextColor(150, 150, 150);
+$pdf->Cell($largura, 4, 'Documento gerado em ' . date('d/m/Y H:i') . ' — ' . ($CONFIG['CompanyName'] ?? 'Boahost'), 'T', 1, 'C');
+$pdf->SetTextColor(0, 0, 0);

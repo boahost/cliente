@@ -1,4 +1,11 @@
 
+# URL amigável do boleto Banco Inter: /boleto/<token> -> boleto.php?t=<token>
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteBase /
+RewriteRule ^boleto/([a-fA-F0-9]{16,40})/?$ boleto.php?t=$1 [L,QSA]
+</IfModule>
+
 ### BEGIN - WHMCS managed rules - DO NOT EDIT BETWEEN WHMCS MARKERS ###
 <IfModule mod_rewrite.c>
 #AddType application/x-httpd-ea-php74 .php .php7 .phtml

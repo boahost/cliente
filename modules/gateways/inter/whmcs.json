@@ -5,14 +5,13 @@
   "license": "proprietary",
   "category": "payments",
   "description": {
-    "name": "Banco Inter",
-    "tagline": "Gateway de pagamento do Banco Inter - Suporta Boleto, PIX e Cartão de Crédito"
+    "name": "Banco Inter (Boleto + PIX)",
+    "tagline": "Emissão de boleto e PIX via API do Banco Inter, com anexo em e-mail e confirmação automática de pagamento."
   },
   "authors": [
     {
-      "name": "Custom Development",
-      "homepage": ""
+      "name": "BoaHost",
+      "homepage": "https://boahost.com.br"
     }
   ]
 }
-

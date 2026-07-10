@@ -1,1 +1,25 @@
 /templates_c/*
+
+# Certificados do Banco Inter (NUNCA commitar)
+modules/gateways/inter/certs/*.crt
+modules/gateways/inter/certs/*.key
+/Inter API_Certificado.crt
+/Inter API_Chave.key
+
+# Pacotes/instaladores pesados (não versionar)
+*.zip
+
+# Lixo do macOS
+__MACOSX/
+.DS_Store
+**/.DS_Store
+
+# Dados de runtime
+/attachments/*
+
+# Scripts temporários de manutenção
+/_gera_boletos_*.php
+/_send_test_*.php
+/_bt_*.php
+/_diag_*.php
+/_test_*.php

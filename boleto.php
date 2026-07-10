@@ -1,56 +1,16 @@
 <?php
 /**
- * Gera link para download do boleto Inter
- * Este arquivo fica na raiz do WHMCS
+ * URL amigável do boleto Banco Inter (por token, não-adivinhável).
+ *
+ *   https://SEU-DOMINIO/boleto.php?t=<token>
+ *   https://SEU-DOMINIO/boleto/<token>        (com o rewrite do .htaccess)
+ *
+ * Apenas encaminha para o endpoint que serve o PDF por token.
  */
 
-// Carrega o ambiente do WHMCS
-require_once __DIR__ . '/init.php';
-
-use WHMCS\Database\Capsule;
-
-// Pega o ID da fatura da URL
-$invoiceId = isset($_GET['invoice']) ? (int) $_GET['invoice'] : 0;
-
-if ($invoiceId <= 0) {
-    die("ID da fatura não fornecido");
+$_GET['acao'] = 'pdf';
+if (!isset($_GET['token']) && isset($_GET['t'])) {
+    $_GET['token'] = $_GET['t'];
 }
 
-// Buscar cobrança no módulo
-$cobranca = Capsule::table('mod_inter_cobrancas')
-    ->where('invoiceid', $invoiceId)
-    ->first();
-
-if (!$cobranca) {
-    die("Cobrança não encontrada");
-}
-
-if (empty($cobranca->pdf_base64)) {
-    die("PDF do boleto não disponível");
-}
-
-// Buscar número da fatura
-$invoice = Capsule::table('tblinvoices')->where('id', $invoiceId)->first();
-$fileName = $invoice && !empty($invoice->invoicenum)
-    ? "boleto-fatura-{$invoice->invoicenum}.pdf"
-    : "boleto-fatura-{$invoiceId}.pdf";
-
-// Decodificar PDF
-$pdfContent = base64_decode($cobranca->pdf_base64);
-
-if (!$pdfContent) {
-    die("Erro ao decodificar PDF");
-}
-
-// Enviar cabeçalhos corretos
-header('Content-Type: application/pdf');
-header('Content-Disposition: inline; filename="' . $fileName . '"');
-header('Accept-Ranges: bytes');
-header('Content-Length: ' . strlen($pdfContent));
-header('Cache-Control: private, max-age=0, must-revalidate');
-header('Pragma: public');
-
-// Exibir PDF
-echo $pdfContent;
-exit;
-
+require __DIR__ . '/modules/gateways/callback/inter.php';
