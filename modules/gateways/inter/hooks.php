@@ -77,16 +77,14 @@ add_hook('InvoiceCreation', 1, function ($vars) {
 });
 
 /*
- * OBS: o anexo do boleto no e-mail NÃO é feito por EmailPreSend — o WHMCS
- * ignora anexos de hook nesse fluxo de fatura. Em vez disso, o PDF anexado
- * da fatura JÁ É o boleto (templates/<tema>/invoicepdf.tpl -> modules/gateways/
- * inter/invoicepdf.php), usando o mecanismo nativo de anexo do WHMCS.
+ * OBS: o anexo do boleto (PDF) no e-mail é feito pelo mecanismo NATIVO do WHMCS
+ * (EnablePDFInvoices + templates/<tema>/invoicepdf.tpl -> modules/gateways/inter/
+ * invoicepdf.php). NÃO usamos EmailPreSend aqui: retornar dele pode interferir
+ * no anexo nativo, e este WHMCS descarta merge fields customizados do e-mail.
  *
- * O link no e-mail usa o merge field NATIVO {$invoice_link} (viewinvoice.php?id=X):
- * é protegido por LOGIN (o WHMCS só deixa o dono ver a própria fatura) e, ao abrir,
- * o hook ClientAreaPageViewInvoice redireciona direto para o boleto por token.
- * NÃO dá para injetar a URL de token no e-mail: este WHMCS descarta merge fields
- * customizados dos e-mails (testado via localAPI e via envio real do admin).
+ * SEGURANÇA do link no e-mail: o link usa ?i=<num>, que agora NÃO abre o boleto
+ * direto — exige verificação do CPF/CNPJ do titular (ver callback/inter.php),
+ * fechando a enumeração. O caminho por token (?t=) continua abrindo direto.
  */
 
 /**
@@ -120,6 +118,16 @@ add_hook('AdminAreaPage', 1, function ($vars) {
     }
     $invoiceid = (int) $_POST['inter_invoiceid'];
     $acao = $_POST['inter_acao'];
+
+    // Proteção CSRF: exige o token da sessão emitido no formulário do painel.
+    if (empty($_POST['inter_csrf']) || empty($_SESSION['inter_csrf'])
+        || !hash_equals((string) $_SESSION['inter_csrf'], (string) $_POST['inter_csrf'])) {
+        $_SESSION['inter_msg'] = ['tipo' => 'danger', 'texto' => 'Sessão expirada (proteção CSRF). Recarregue a página e tente novamente.'];
+        $url = $GLOBALS['CONFIG']['SystemURL'] . '/' . ($GLOBALS['customadminpath'] ?? 'admin')
+            . '/invoices.php?action=edit&id=' . $invoiceid;
+        header('Location: ' . $url);
+        exit;
+    }
 
     if ($acao === 'gerar') {
         $cob = inter_get_cobranca($invoiceid);
@@ -181,11 +189,18 @@ add_hook('AdminInvoicesControlsOutput', 1, function ($vars) {
             . 'onclick="return confirm(\'Cancelar a cobrança no Banco Inter?\')">Cancelar Cobrança</button> ';
     }
 
+    // Token CSRF da sessão (validado no handler AdminAreaPage).
+    if (empty($_SESSION['inter_csrf'])) {
+        $_SESSION['inter_csrf'] = bin2hex(random_bytes(16));
+    }
+    $csrf = htmlspecialchars($_SESSION['inter_csrf']);
+
     return '<div class="inter-admin" style="border:1px solid #FF7A00;border-radius:6px;padding:10px;margin-top:10px">'
         . '<b style="color:#FF7A00">Banco Inter</b> — Status: <b>' . htmlspecialchars($status) . '</b>'
         . $flash . $erro . $linha
         . '<form method="post" style="margin-top:8px">'
         . '<input type="hidden" name="inter_invoiceid" value="' . (int) $invoiceid . '">'
+        . '<input type="hidden" name="inter_csrf" value="' . $csrf . '">'
         . '<button type="submit" name="inter_acao" value="gerar" class="btn btn-default btn-sm">'
         . ($cob && !empty($cob->codigo_solicitacao) ? 'Atualizar Boleto' : 'Gerar Boleto') . '</button> '
         . $btnCancelar

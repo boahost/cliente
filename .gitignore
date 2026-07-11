@@ -23,3 +23,10 @@ __MACOSX/
 /_bt_*.php
 /_diag_*.php
 /_test_*.php
+
+# --- Segurança: nunca versionar segredos ---
+/configuration.php
+modules/addons/relatoriofinanceiro/certs/*.crt
+modules/addons/relatoriofinanceiro/certs/*.key
+*.sql
+!resources/sql/**

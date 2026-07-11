@@ -1,4 +1,16 @@
 
+# ===== Segurança BoaHost: bloquear arquivos sensíveis (defesa em profundidade) =====
+# Bloqueia dumps, backups, configs, scripts de infra e diretórios de VCS.
+<FilesMatch "(?i)\.(sql|bak|log|save|old|orig|swp|swo|dist|sh|yml|yaml|env|inc|ini|tpl)$">
+    Require all denied
+</FilesMatch>
+<FilesMatch "(?i)^(Dockerfile|docker-compose\.ya?ml|\.dockerignore|composer\.(json|lock)|package(-lock)?\.json)$">
+    Require all denied
+</FilesMatch>
+# Nega .git/.svn/.hg/.env e afins (não afeta /.well-known, usado por SSL/ACME).
+RedirectMatch 404 (?i)/\.(git|svn|hg|bzr|env)(/|$)
+# =================================================================================
+
 # URL amigável do boleto Banco Inter: /boleto/<token> -> boleto.php?t=<token>
 <IfModule mod_rewrite.c>
 RewriteEngine On
