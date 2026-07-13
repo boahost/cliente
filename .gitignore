@@ -30,3 +30,4 @@ modules/addons/relatoriofinanceiro/certs/*.crt
 modules/addons/relatoriofinanceiro/certs/*.key
 *.sql
 !resources/sql/**
+modules/servers/boahostproxmox/config.local.php
