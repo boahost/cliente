@@ -1,0 +1,9 @@
+# NUNCA versionar: assina as licenças. Vazou = licenciamento morto.
+server/keys/license_private.pem
+# Config do servidor: contém segredo do download e caminhos locais
+server/licenca/config.php
+# Artefatos de build
+release/*.zip
+release/*.sig
+release/*.sha256
+build/.stage/

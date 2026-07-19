@@ -1,0 +1,17 @@
+{
+    "product": "bancointerpro",
+    "version": "1.0.0",
+    "generated_at": "2026-07-16T23:19:55+00:00",
+    "files": {
+        "bancointerpro.php": "c107e9442d2b651bb1321189eb0523fd5bf0944456bd9bed6f254c3773805151",
+        "bancointerpro/functions.php": "e70708da57935b57c301bdce082a3f628ee2580124b217e66cb625186a69ef71",
+        "bancointerpro/hooks.php": "ba6100e7cf232e81039ba351d3d4665e0b1936ef1a36da77f8a8e28a89b4f7ab",
+        "bancointerpro/invoicepdf.php": "564a36d1f681562dda6140c1845f9345d867edd128f67df4c7bc12bd4197380a",
+        "bancointerpro/lib/Crypto.php": "b8b24c745d69bbc120c34d35cbc5418b5eb001b338daa701ff052c29ddd2e237",
+        "bancointerpro/lib/Integrity.php": "24888e3e8588311c56924014fc3a8b3aeff726b97fd8a456bbe149ea4a31d731",
+        "bancointerpro/lib/License.php": "75a3e7cf17c9acb99402d6656fd46b7fee0eebf1119eadb6e848dd4d914fc008",
+        "bancointerpro/lib/OAuthClient.php": "2d5a3d8394f345af3b98bf2c320d869171a59026fe14c2001571ef103deabc12",
+        "bancointerpro/pdf.php": "0ece0691637cfae4eb54fcdab7a1d996c637ccf8f583deeb44b0854f56f90cb4",
+        "callback/bancointerpro.php": "cf641cdd66c1b4cbd0e37d803ab5d6ad0f5283396a0544f57862a57d442db9b9"
+    }
+}
